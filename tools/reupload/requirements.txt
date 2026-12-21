@@ -1,0 +1,11 @@
+anthropic>=2.16
+requests>=2.31
+pydantic>=2.7
+python-dotenv>=1.0
+streamlit>=1.50
+pandas>=2.0
+rapidfuzz>=3.9
+imagehash>=4.3
+pillow>=10.0
+youtube-transcript-api>=1.2,<2
+

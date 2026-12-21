@@ -1,0 +1,86 @@
+"""Creator USP: lifetime strengths and what content works best."""
+import datetime as dt
+import json
+
+import pandas as pd
+
+from tools.pitch import voice
+from tools.pitch import youtube_data as yd
+
+METRICS = ("views,estimatedMinutesWatched,averageViewPercentage,likes,comments,shares,subscribersGained")
+
+
+def lifetime_data(creds, channel_id, channel_info):
+    """Top 50 videos of all time + lifetime format split + lifetime totals."""
+    created = (channel_info or {}).get("snippet", {}).get("publishedAt", "")[:10] or "2006-01-01"
+    start, end = max(created, "2006-01-01"), dt.date.today().isoformat()
+    out = {"since": start}
+    top = yd.run_report(creds, start, end, METRICS, dimensions="video", sort="-views", max_results=50)
+    if not top.empty:
+        det = yd.video_details(creds, top["video"].tolist())
+        top.insert(1, "title", top["video"].map(lambda v: det.get(v, {}).get("title", v)))
+        top.insert(2, "format", top["video"].map(lambda v: yd.video_format(det.get(v))))
+        top.insert(3, "length", top["video"].map(lambda v: det.get(v, {}).get("seconds")))
+        top.insert(4, "published", top["video"].map(lambda v: det.get(v, {}).get("published", "")))
+        top["likes"] = top["likes"].clip(lower=0)
+        top["engagement_rate"] = ((top["likes"] + top["comments"] + top["shares"]) /
+                                  top["views"].where(top["views"] > 0) * 100).fillna(0).round(2)
+    out["top"] = top
+    try:
+        out["formats"] = yd.run_report(creds, start, end, "views,estimatedMinutesWatched,subscribersGained",
+                                       dimensions="creatorContentType", sort="-views")
+    except Exception:
+        out["formats"] = pd.DataFrame()
+    try:
+        out["totals"] = yd.run_report(creds, start, end, "views,estimatedMinutesWatched,subscribersGained,likes,comments,shares")
+    except Exception:
+        out["totals"] = pd.DataFrame()
+    return out
+
+
+def _prompt(title, stats, life):
+    top = life["top"]
+    rows = "\n".join(
+        f'{i + 1}. "{r["title"]}" | {r["format"]} | {int(r["length"] or 0)}s | posted {r["published"]} | '
+        f'views={int(r["views"])} | viewed={r["averageViewPercentage"]:.0f}% | engagement={r["engagement_rate"]}% | '
+        f'subs+={int(r["subscribersGained"])}'
+        for i, (_, r) in enumerate(top.iterrows()))
+    fm = life.get("formats")
+    fm_txt = ", ".join(f'{r.iloc[0]}: {int(r["views"]):,} views, {int(r["subscribersGained"]):,} subs'
+                       for _, r in fm.iterrows()) if fm is not None and not fm.empty else "n/a"
+    schema = {
+        "usp": "one punchy positioning line for brands (max 25 words)",
+        "strengths": [{"title": "short strength", "evidence": "one sentence with numbers from the data"}],
+        "content_that_works": [{"category": "content type/topic you identified from titles",
+                                "share_of_top_views_pct": "int, share of the top-50 views",
+                                "why": "one sentence with numbers", "examples": ["1-2 exact titles"]}],
+        "formats": "one or two sentences on Shorts vs long-form performance",
+        "best_for_brands": ["brand categories that fit, each with a short reason"],
+        "watch_outs": ["1-3 honest weaknesses or risks a brand should know"],
+    }
+    return (f'You are a YouTube strategist at Ping Network writing the lifetime USP of the channel "{title}" '
+            "for brand pitches.\n\n"
+            f"Channel: {stats.get('subscriberCount', '?')} subscribers, {stats.get('viewCount', '?')} lifetime views, "
+            f"{stats.get('videoCount', '?')} videos, data since {life['since']}.\n"
+            f"Lifetime views by format: {fm_txt}.\n\n"
+            f"Top {len(top)} videos of all time (views, % of video watched, engagement = likes+comments+shares / views, "
+            f"subscribers gained):\n{rows}\n\n"
+            "Group the videos into 3-6 content categories from their titles, and judge what works using views, "
+            "engagement, % watched and subscribers gained. Use only this data; don't invent facts.\n\n"
+            "Return ONLY a JSON object with exactly this structure (no markdown):\n"
+            f"{json.dumps(schema, indent=1)}\n\n3-5 strengths. Write in English. Be specific and concise.")
+
+
+def analyse(title, stats, life, api_key, model=None):
+    if life["top"].empty:
+        raise ValueError("No lifetime video data available.")
+    text = voice.call_claude(_prompt(title, stats, life), api_key, model, max_tokens=3000)
+    if "{" not in text:
+        raise ValueError("AI response had no JSON")
+    data = json.loads(text[text.index("{"): text.rindex("}") + 1])
+    for k in ("strengths", "content_that_works", "best_for_brands", "watch_outs"):
+        data.setdefault(k, [])
+    data.setdefault("usp", "")
+    data.setdefault("formats", "")
+    return data
+

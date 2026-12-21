@@ -1,0 +1,416 @@
+"""Build a shareable, multi-page PDF of an Audience Voice report (fpdf2, pure Python)."""
+from __future__ import annotations
+
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fpdf import FPDF
+
+from .analyze import FeedbackReport, Item
+from .youtube import Comment
+
+FONTS = Path(__file__).resolve().parent / "fonts"
+
+# ---- Branding: change these, or set them as Streamlit secrets / environment variables ----
+LOGO = Path(os.getenv("PING_LOGO", Path(__file__).resolve().parent / "assets" / "ping-logo.png"))
+WEBSITE_URL = os.getenv("PING_WEBSITE_URL", "https://mcn.pingnetwork.in/")
+CONTACT_URL = os.getenv("PING_CONTACT_URL", "https://mcn.pingnetwork.in/contact/")
+BRAND = "Ping Audience Voice"
+CTA_LABEL = "Join the network"
+
+# Palette (RGB)
+INK = (24, 32, 44)
+MUTED = (93, 102, 118)
+LINE = (225, 228, 235)
+SOFT = (244, 245, 248)
+ACCENT = (58, 75, 214)
+ACCENT_SOFT = (232, 234, 252)
+POS = (35, 135, 90)
+NEU = (154, 161, 173)
+NEG = (201, 68, 59)
+SENT_COLOR = {"positive": POS, "negative": NEG, "mixed": (191, 130, 20), "neutral": NEU}
+
+# Characters no bundled font can draw (emoji, pictographs, variation selectors).
+_EMOJI = re.compile(
+    "[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U0000FE00-\U0000FE0F\U0001F900-\U0001F9FF\U0000200D\U000020E3]+"
+)
+
+
+def clean(text: str) -> str:
+    text = _EMOJI.sub("", str(text or ""))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _display_url(url: str) -> str:
+    return re.sub(r"^https?://", "", url).rstrip("/")
+
+
+def _short(text: str, n: int) -> str:
+    t = clean(text)
+    return t if len(t) <= n else t[: n - 1].rstrip() + "…"
+
+
+class _PDF(FPDF):
+    def __init__(self, video_title: str):
+        super().__init__(format="A4", unit="mm")
+        self.video_title = video_title
+        self.add_font("body", "", str(FONTS / "DejaVuSans.ttf"))
+        self.add_font("body", "B", str(FONTS / "DejaVuSans-Bold.ttf"))
+        self.add_font("indic", "", str(FONTS / "FreeSans.ttf"))
+        self.add_font("indic", "B", str(FONTS / "FreeSansBold.ttf"))
+        self.set_fallback_fonts(["indic"], exact_match=False)
+        try:
+            self.set_text_shaping(True)  # needs uharfbuzz; joins Devanagari/Tamil letters correctly
+        except Exception:
+            pass
+        self.set_margins(18, 20, 18)
+        self.c_margin = 0  # no hidden cell padding: text, numbers, boxes and rules share one left edge
+        self.set_auto_page_break(True, margin=22)
+        self.alias_nb_pages()
+
+    def logo_width(self, h: float) -> float:
+        if LOGO.is_file():
+            from PIL import Image
+            with Image.open(LOGO) as im:
+                return h * im.width / im.height
+        self.set_font("body", "B", h * 2.4)
+        return self.get_string_width("PING")
+
+    def logo(self, x: float, y: float, h: float, dark: bool = False) -> float:
+        """Draw the Ping logo (or a text placeholder) with its top-left at x, y. Returns its width."""
+        if LOGO.is_file():
+            info = self.image(str(LOGO), x, y, h=h, link=WEBSITE_URL)
+            return float(info.rendered_width)
+        self.set_font("body", "B", h * 2.4)
+        self.set_text_color(*((255, 255, 255) if dark else ACCENT))
+        w = self.get_string_width("PING")
+        self.set_xy(x, y)
+        self.cell(w, h, "PING", link=WEBSITE_URL)
+        return w
+
+    def header(self):
+        if self.page_no() == 1:
+            return
+        top = 9
+        lw = self.logo(self.l_margin, top - 0.5, 6.5)
+        self.set_font("body", "", 7.5)
+        self.set_text_color(*MUTED)
+        self.set_xy(self.l_margin + lw + 6, top)
+        self.cell(self.cw - lw - 6, 5.5, _short(f"Audience Voice report  ·  {self.video_title}", 95), align="R")
+        self.set_draw_color(*LINE)
+        self.set_line_width(0.2)
+        self.line(self.l_margin, top + 8, self.w - self.r_margin, top + 8)
+        self.set_y(top + 13)
+
+    def footer(self):
+        y = self.h - 14
+        self.set_draw_color(*LINE)
+        self.set_line_width(0.2)
+        self.line(self.l_margin, y, self.w - self.r_margin, y)
+        self.set_xy(self.l_margin, y + 2.5)
+        self.set_font("body", "", 7.5)
+        self.set_text_color(*MUTED)
+        lead = f"{BRAND}  ·  "
+        self.cell(self.get_string_width(lead), 5, lead)
+        self.set_text_color(*ACCENT)
+        site = _display_url(WEBSITE_URL)
+        self.cell(self.get_string_width(site), 5, site, link=WEBSITE_URL)
+        self.set_text_color(*MUTED)
+        self.set_xy(self.l_margin, y + 2.5)
+        self.cell(self.cw, 5, f"Page {self.page_no()} of {{nb}}", align="R")
+
+    # ---- building blocks ----
+    @property
+    def cw(self) -> float:
+        return self.w - self.l_margin - self.r_margin
+
+    def h2(self, text: str):
+        if self.get_y() > self.h - 50:
+            self.add_page()
+        self.ln(4)
+        self.set_font("body", "B", 13)
+        self.set_text_color(*INK)
+        self.cell(0, 8, text, new_x="LMARGIN", new_y="NEXT", align="L")
+        self.set_draw_color(*ACCENT)
+        self.set_line_width(0.6)
+        self.line(self.l_margin, self.get_y(), self.l_margin + 14, self.get_y())
+        self.set_line_width(0.2)
+        self.ln(3)
+
+    def para(self, text: str, size: float = 10, color=INK, bold=False, h: float = 5.2):
+        self.set_font("body", "B" if bold else "", size)
+        self.set_text_color(*color)
+        self.multi_cell(0, h, clean(text), new_x="LMARGIN", new_y="NEXT", align="L")
+
+    def quote(self, text: str, likes: int | None = None):
+        t = _short(text, 260)
+        if not t:
+            return
+        x0, y0 = self.get_x(), self.get_y()
+        self.set_x(x0 + 4)
+        self.set_font("body", "", 8.8)
+        self.set_text_color(*MUTED)
+        tail = f"   · {likes:,} likes" if likes else ""
+        width = self.w - self.r_margin - (x0 + 4)
+        self.multi_cell(width, 4.6, f"“{t}”{tail}", new_x="LMARGIN", new_y="NEXT", align="L")
+        self.set_draw_color(*LINE)
+        self.set_line_width(0.8)
+        self.line(x0 + 1, y0 + 0.5, x0 + 1, self.get_y() - 0.5)
+        self.set_line_width(0.2)
+        self.ln(1)
+
+
+def _quotes(pdf: _PDF, ids: list[str], lookup: dict[str, Comment], n: int = 1):
+    for cid in ids[:n]:
+        c = lookup.get(cid)
+        if c:
+            pdf.quote(c.text, c.likes)
+
+
+def _stat(pdf: _PDF, x: float, y: float, w: float, value: str, label: str):
+    pdf.set_fill_color(*SOFT)
+    pdf.rect(x, y, w, 19, style="F", round_corners=True, corner_radius=2)
+    pdf.set_xy(x + 4, y + 3)
+    pdf.set_font("body", "B", 15)
+    pdf.set_text_color(*INK)
+    pdf.cell(w - 8, 7, value)
+    pdf.set_xy(x + 4, y + 11)
+    pdf.set_font("body", "", 7.8)
+    pdf.set_text_color(*MUTED)
+    pdf.cell(w - 8, 5, label.upper())
+
+
+def _items_section(pdf: _PDF, title: str, items: list[Item], lookup: dict[str, Comment], empty: str):
+    pdf.h2(title)
+    if not items:
+        pdf.para(empty, 9.5, MUTED)
+        return
+    for i, it in enumerate(items, 1):
+        if pdf.get_y() > pdf.h - 35:
+            pdf.add_page()
+        y = pdf.get_y()
+        pdf.set_font("body", "B", 10)
+        pdf.set_text_color(*ACCENT)
+        pdf.cell(7, 5.2, f"{i}.")
+        pdf.set_text_color(*INK)
+        pdf.set_font("body", "", 10)
+        mentions = f"  (~{it.mentions} mention{'s' if it.mentions != 1 else ''})"
+        pdf.set_xy(pdf.l_margin + 7, y)
+        pdf.multi_cell(pdf.cw - 7, 5.2, clean(it.text) + mentions, new_x="LMARGIN", new_y="NEXT", align="L")
+        pdf.set_x(pdf.l_margin + 7)
+        _quotes(pdf, it.example_ids, lookup, 1)
+        pdf.ln(1)
+
+
+def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], usage: dict | None = None) -> bytes:
+    title = clean(video.get("title", "")) or "YouTube video"
+    pdf = _PDF(title)
+    pdf.set_title(f"Audience Voice report: {title}")
+    pdf.set_author("Ping Audience Voice")
+    pdf.add_page()
+
+    # ---- cover band: logo chip + website on top, then label, title, meta ----
+    lm = pdf.l_margin
+    pdf.set_fill_color(*ACCENT)
+    pdf.rect(0, 0, pdf.w, 200, style="F")  # trimmed below once the content height is known
+    chip_h = 14
+    pdf.set_fill_color(255, 255, 255)
+    logo_h = chip_h - 6
+    chip_w = min(pdf.logo_width(logo_h), 70) + 8
+    pdf.rect(lm, 12, chip_w, chip_h, style="F", round_corners=True, corner_radius=2)
+    pdf.logo(lm + 4, 12 + 3, logo_h)
+    site = _display_url(WEBSITE_URL)
+    pdf.set_font("body", "", 8.5)
+    pdf.set_text_color(225, 228, 255)
+    pdf.set_xy(lm, 12)
+    pdf.cell(pdf.cw, chip_h, site, align="R", link=WEBSITE_URL)
+    pdf.set_xy(lm, 31)
+    pdf.set_font("body", "B", 8.5)
+    pdf.set_text_color(210, 215, 255)
+    pdf.cell(0, 5, "AUDIENCE VOICE REPORT", new_x="LMARGIN", new_y="NEXT", align="L")
+    pdf.ln(1.5)
+    pdf.set_font("body", "B", 18)
+    pdf.set_text_color(255, 255, 255)
+    pdf.multi_cell(0, 8.5, _short(title, 140), new_x="LMARGIN", new_y="NEXT", align="L")
+    pdf.ln(1.5)
+    pdf.set_font("body", "", 9)
+    pdf.set_text_color(225, 228, 255)
+    bits = [clean(video.get("channel", ""))]
+    if video.get("views"):
+        bits.append(f"{int(video['views']):,} views")
+    if video.get("published_at"):
+        bits.append("published " + str(video["published_at"])[:10])
+    bits.append("report " + datetime.now(timezone.utc).strftime("%d %b %Y"))
+    pdf.multi_cell(0, 5, "  ·  ".join(b for b in bits if b), new_x="LMARGIN", new_y="NEXT", align="L")
+    band_bottom = pdf.get_y() + 9
+    pdf.set_fill_color(255, 255, 255)
+    pdf.rect(0, band_bottom, pdf.w, 200 - band_bottom + 1, style="F")
+    pdf.set_y(band_bottom + 9)
+
+    # ---- key numbers ----
+    s = report.sentiment
+    tot = max(s.positive_pct + s.neutral_pct + s.negative_pct, 1)
+    p = round(100 * s.positive_pct / tot)
+    n = round(100 * s.neutral_pct / tot)
+    g = max(0, 100 - p - n)
+    gap = 4
+    w = (pdf.cw - 3 * gap) / 4
+    y = pdf.get_y()
+    stats = [
+        (f"{len(lookup):,}", "comments read"),
+        (f"{p}%", "positive"),
+        (str(len(report.questions)), "open questions"),
+        (str(len(report.requests)), "requests"),
+    ]
+    for i, (v, l) in enumerate(stats):
+        _stat(pdf, pdf.l_margin + i * (w + gap), y, w, v, l)
+    pdf.set_y(y + 25)
+
+    # ---- headline + summary ----
+    y0 = pdf.get_y()
+    pdf.set_font("body", "B", 11.5)
+    lines = pdf.multi_cell(pdf.cw - 10, 6, clean(report.headline), dry_run=True, output="LINES", align="L")
+    y1 = y0 + 8 + 6 * len(lines)
+    pdf.set_fill_color(*ACCENT_SOFT)
+    pdf.rect(pdf.l_margin, y0, pdf.cw, y1 - y0, style="F", round_corners=True, corner_radius=2)
+    pdf.set_fill_color(*ACCENT)
+    pdf.rect(pdf.l_margin, y0, 1.4, y1 - y0, style="F")
+    pdf.set_xy(pdf.l_margin + 5, y0 + 4)
+    pdf.set_font("body", "B", 11.5)
+    pdf.set_text_color(*INK)
+    pdf.multi_cell(pdf.cw - 10, 6, clean(report.headline), new_x="LMARGIN", new_y="NEXT", align="L")
+    pdf.set_y(y1 + 4)
+    pdf.para(report.summary, 10)
+
+    # ---- sentiment ----
+    pdf.h2("Overall mood")
+    pdf.para(s.mood, 10)
+    pdf.ln(2)
+    x, y, bw = pdf.l_margin, pdf.get_y(), pdf.cw
+    for pct, col in ((p, POS), (n, NEU), (g, NEG)):
+        if pct:
+            pdf.set_fill_color(*col)
+            pdf.rect(x, y, bw * pct / 100, 6, style="F")
+            x += bw * pct / 100
+    pdf.set_y(y + 9)
+    pdf.set_font("body", "", 8.5)
+    lx = pdf.l_margin
+    for label, pct, col in (("Positive", p, POS), ("Neutral", n, NEU), ("Negative", g, NEG)):
+        pdf.set_fill_color(*col)
+        pdf.rect(lx, pdf.get_y() + 1.3, 2.6, 2.6, style="F")
+        pdf.set_xy(lx + 4, pdf.get_y())
+        pdf.set_text_color(*MUTED)
+        txt = f"{label} {pct}%"
+        pdf.cell(pdf.get_string_width(txt) + 8, 5, txt)
+        lx = pdf.get_x()
+    pdf.ln(7)
+
+    # ---- themes ----
+    pdf.h2("What people are talking about")
+    for t in report.themes:
+        if pdf.get_y() > pdf.h - 40:
+            pdf.add_page()
+        y = pdf.get_y()
+        pdf.set_font("body", "B", 10.5)
+        pdf.set_text_color(*INK)
+        pdf.cell(pdf.cw - 45, 6, _short(t.name, 60))
+        col = SENT_COLOR.get(t.sentiment, NEU)
+        pdf.set_font("body", "", 8)
+        pdf.set_text_color(*col)
+        pdf.cell(45, 6, f"{t.sentiment}  ·  ~{t.share_pct}% of comments", align="R", new_x="LMARGIN", new_y="NEXT")
+        share = min(max(t.share_pct, 0), 100) / 100
+        pdf.set_fill_color(*LINE)
+        pdf.rect(pdf.l_margin, pdf.get_y() + 0.5, pdf.cw, 1.8, style="F")
+        pdf.set_fill_color(*ACCENT)
+        pdf.rect(pdf.l_margin, pdf.get_y() + 0.5, pdf.cw * share, 1.8, style="F")
+        pdf.ln(4)
+        pdf.para(t.summary, 9.5)
+        _quotes(pdf, t.example_ids, lookup, 1)
+        pdf.ln(2)
+
+    # ---- lists ----
+    _items_section(pdf, "Questions viewers are asking", report.questions, lookup, "No recurring questions.")
+    _items_section(pdf, "What viewers are requesting", report.requests, lookup, "No clear requests.")
+    _items_section(pdf, "Complaints and criticism", report.complaints, lookup, "No notable complaints.")
+    _items_section(pdf, "What viewers loved", report.praise, lookup, "No standout praise.")
+
+    # ---- most-liked comments (real data, not AI) ----
+    top = sorted((c for c in lookup.values() if not c.is_reply), key=lambda c: c.likes, reverse=True)[:5]
+    if top:
+        pdf.h2("Most-liked comments")
+        for c in top:
+            if pdf.get_y() > pdf.h - 30:
+                pdf.add_page()
+            pdf.quote(c.text, c.likes)
+
+    # ---- next steps ----
+    pdf.h2("Next video ideas")
+    for i, idea in enumerate(report.video_ideas, 1):
+        if pdf.get_y() > pdf.h - 30:
+            pdf.add_page()
+        pdf.set_font("body", "B", 10)
+        pdf.set_text_color(*ACCENT)
+        y = pdf.get_y()
+        pdf.cell(7, 5.4, f"{i}.")
+        pdf.set_xy(pdf.l_margin + 7, y)
+        pdf.para(idea, 10, h=5.4)
+        pdf.ln(0.5)
+
+    pdf.h2("Action plan")
+    for a in report.action_items:
+        if pdf.get_y() > pdf.h - 25:
+            pdf.add_page()
+        y = pdf.get_y()
+        pdf.set_draw_color(*MUTED)
+        pdf.set_line_width(0.3)
+        pdf.rect(pdf.l_margin + 0.2, y + 1.1, 3.2, 3.2)
+        pdf.set_line_width(0.2)
+        pdf.set_xy(pdf.l_margin + 7, y)
+        pdf.para(a, 10, h=5.4)
+        pdf.ln(1)
+
+    # ---- contact box ----
+    if pdf.get_y() > pdf.h - 60:
+        pdf.add_page()
+    pdf.ln(6)
+    y0 = pdf.get_y()
+    pdf.set_fill_color(*ACCENT_SOFT)
+    pdf.rect(pdf.l_margin, y0, pdf.cw, 24, style="F", round_corners=True, corner_radius=2)
+    pdf.set_fill_color(*ACCENT)
+    pdf.rect(pdf.l_margin, y0, 1.4, 24, style="F")
+    pdf.set_xy(pdf.l_margin + 6, y0 + 4.5)
+    pdf.set_font("body", "B", 11)
+    pdf.set_text_color(*INK)
+    pdf.cell(pdf.cw - 50, 6, "Want help growing your channel?")
+    pdf.set_xy(pdf.l_margin + 6, y0 + 11.5)
+    pdf.set_font("body", "", 9.5)
+    pdf.set_text_color(*MUTED)
+    lead = "Join the Ping Network:  "
+    pdf.cell(pdf.get_string_width(lead), 6, lead)
+    pdf.set_text_color(*ACCENT)
+    pdf.set_font("body", "B", 9.5)
+    contact = _display_url(CONTACT_URL)
+    pdf.cell(pdf.get_string_width(contact), 6, contact, link=CONTACT_URL)
+    btn_w = 40
+    bx = pdf.w - pdf.r_margin - btn_w - 5
+    pdf.set_fill_color(*ACCENT)
+    pdf.rect(bx, y0 + 7, btn_w, 10, style="F", round_corners=True, corner_radius=2)
+    pdf.set_xy(bx, y0 + 7)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("body", "B", 9)
+    pdf.cell(btn_w, 10, CTA_LABEL, align="C", link=CONTACT_URL)
+    pdf.set_y(y0 + 24)
+
+    # ---- method ----
+    pdf.ln(6)
+    note = (
+        f"How this report was made: {len(lookup):,} public comments were read with the YouTube Data API and "
+        "analysed by Ping's AI. Percentages and mention counts are AI estimates; quotes and like counts "
+        "are taken directly from YouTube."
+    )
+    pdf.para(note, 8, MUTED, h=4.2)
+
+    return bytes(pdf.output())
+

@@ -1,0 +1,470 @@
+{
+ "channel": {
+  "id": "UCDEMO000000000000000001",
+  "title": "Budget Tech Bhai (demo)",
+  "handle": "@budgettechdemo",
+  "description": "Honest reviews of phones, earbuds and gadgets under ₹20,000. New video every Tuesday and Friday.",
+  "country": "IN",
+  "subscribers": 184000,
+  "views": 21450000,
+  "video_count": 312,
+  "uploads": "UUDEMO"
+ },
+ "videos": [
+  {
+   "id": "DEMOvid0001",
+   "title": "Best phone under ₹15,000 (Dec 2026) - I tested 6",
+   "published_at": "2026-11-28T12:00:00Z",
+   "views": 412000,
+   "likes": 21800,
+   "comment_count": 1940,
+   "duration_s": 780,
+   "engagement_pct": 5.76,
+   "description": "6 phones tested for camera, battery and gaming. Phones provided by brands for review; opinions are my own.",
+   "paid_promotion": false
+  },
+  {
+   "id": "DEMOvid0002",
+   "title": "These ₹999 earbuds shocked me",
+   "published_at": "2026-11-24T12:00:00Z",
+   "views": 268000,
+   "likes": 15200,
+   "comment_count": 1210,
+   "duration_s": 512,
+   "engagement_pct": 6.12,
+   "description": "Bought with my own money. Not sponsored.",
+   "paid_promotion": false
+  },
+  {
+   "id": "DEMOvid0003",
+   "title": "My honest 6-month review of the budget flagship",
+   "published_at": "2026-11-20T12:00:00Z",
+   "views": 151000,
+   "likes": 7300,
+   "comment_count": 860,
+   "duration_s": 1105,
+   "engagement_pct": 5.4,
+   "description": "Six months later: what held up and what didn't.",
+   "paid_promotion": false
+  },
+  {
+   "id": "DEMOvid0004",
+   "title": "Don't buy a smartwatch before watching this",
+   "published_at": "2026-10-16T12:00:00Z",
+   "views": 98000,
+   "likes": 4100,
+   "comment_count": 520,
+   "duration_s": 640,
+   "engagement_pct": 4.71,
+   "description": "This video is sponsored by FitPulse. Use code BHAI10 for 10% off.",
+   "paid_promotion": true
+  },
+  {
+   "id": "DEMOvid0005",
+   "title": "Phone camera tricks nobody tells you",
+   "published_at": "2026-10-12T12:00:00Z",
+   "views": 233000,
+   "likes": 16900,
+   "comment_count": 1390,
+   "duration_s": 58,
+   "engagement_pct": 7.85,
+   "description": "Edited with Snapseed. Gear I use: links below (affiliate).",
+   "paid_promotion": false
+  },
+  {
+   "id": "DEMOvid0006",
+   "title": "Unboxing the cheapest 5G phone in India",
+   "published_at": "2026-10-08T12:00:00Z",
+   "views": 87000,
+   "likes": 2900,
+   "comment_count": 610,
+   "duration_s": 49,
+   "engagement_pct": 4.03,
+   "description": "Unboxing the cheapest 5G phone.",
+   "paid_promotion": false
+  }
+ ],
+ "comments": [
+  {
+   "id": "DEMOvid0001-0",
+   "author": "viewer",
+   "text": "Bought the one you picked at #2, camera is unreal for the price. Thanks bhai!",
+   "likes": 842,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0001"
+  },
+  {
+   "id": "DEMOvid0001-1",
+   "author": "viewer",
+   "text": "Please compare with the Redmi Note in low light, that's the only thing stopping me",
+   "likes": 511,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0001"
+  },
+  {
+   "id": "DEMOvid0001-2",
+   "author": "viewer",
+   "text": "Which one is best for BGMI? Need 90fps",
+   "likes": 406,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0001"
+  },
+  {
+   "id": "DEMOvid0001-3",
+   "author": "viewer",
+   "text": "Your reviews are the only ones without paid hype, keep it that way",
+   "likes": 377,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0001"
+  },
+  {
+   "id": "DEMOvid0001-4",
+   "author": "viewer",
+   "text": "Battery test was super helpful, nobody else does a full day test",
+   "likes": 120,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0001"
+  },
+  {
+   "id": "DEMOvid0001-5",
+   "author": "viewer",
+   "text": "Can you do a list under ₹10,000 for my parents?",
+   "likes": 98,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0001"
+  },
+  {
+   "id": "DEMOvid0002-0",
+   "author": "viewer",
+   "text": "Ordered them during the sale, ANC is decent for ₹999",
+   "likes": 633,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0002"
+  },
+  {
+   "id": "DEMOvid0002-1",
+   "author": "viewer",
+   "text": "Mic quality for calls? I work from home",
+   "likes": 288,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0002"
+  },
+  {
+   "id": "DEMOvid0002-2",
+   "author": "viewer",
+   "text": "Compare with boAt and Noise please",
+   "likes": 254,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0002"
+  },
+  {
+   "id": "DEMOvid0002-3",
+   "author": "viewer",
+   "text": "Sound test with headphones on was a great idea",
+   "likes": 190,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0002"
+  },
+  {
+   "id": "DEMOvid0002-4",
+   "author": "viewer",
+   "text": "Mine broke in 2 months, warranty process was terrible",
+   "likes": 77,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0002"
+  },
+  {
+   "id": "DEMOvid0003-0",
+   "author": "viewer",
+   "text": "Respect for the 6-month update, every other channel only does unboxing",
+   "likes": 455,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0003"
+  },
+  {
+   "id": "DEMOvid0003-1",
+   "author": "viewer",
+   "text": "Software updates have been slow on mine too",
+   "likes": 212,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0003"
+  },
+  {
+   "id": "DEMOvid0003-2",
+   "author": "viewer",
+   "text": "Video was too long, could be 10 minutes",
+   "likes": 64,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0003"
+  },
+  {
+   "id": "DEMOvid0003-3",
+   "author": "viewer",
+   "text": "Would love the same for the earbuds you reviewed",
+   "likes": 58,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0003"
+  },
+  {
+   "id": "DEMOvid0004-0",
+   "author": "viewer",
+   "text": "Saved me 8k, I was about to buy the fancy one",
+   "likes": 301,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0004"
+  },
+  {
+   "id": "DEMOvid0004-1",
+   "author": "viewer",
+   "text": "Does the step count actually match a phone?",
+   "likes": 87,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0004"
+  },
+  {
+   "id": "DEMOvid0004-2",
+   "author": "viewer",
+   "text": "Which watch works best with iPhone?",
+   "likes": 70,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0004"
+  },
+  {
+   "id": "DEMOvid0004-3",
+   "author": "viewer",
+   "text": "Do one on fitness bands for runners",
+   "likes": 66,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0004"
+  },
+  {
+   "id": "DEMOvid0005-0",
+   "author": "viewer",
+   "text": "Tried the night mode trick, my photos look 2x better 🔥",
+   "likes": 901,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0005"
+  },
+  {
+   "id": "DEMOvid0005-1",
+   "author": "viewer",
+   "text": "Please make a full mobile photography course, I'd pay for it",
+   "likes": 622,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0005"
+  },
+  {
+   "id": "DEMOvid0005-2",
+   "author": "viewer",
+   "text": "Which editing app do you use? Lightroom or Snapseed?",
+   "likes": 340,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0005"
+  },
+  {
+   "id": "DEMOvid0005-3",
+   "author": "viewer",
+   "text": "Shot my sister's wedding with these tips",
+   "likes": 210,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0005"
+  },
+  {
+   "id": "DEMOvid0005-4",
+   "author": "viewer",
+   "text": "Can you do video stabilisation tricks next",
+   "likes": 188,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0005"
+  },
+  {
+   "id": "DEMOvid0006-0",
+   "author": "viewer",
+   "text": "5G in my area is still bad, does it fall back to 4G well?",
+   "likes": 95,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0006"
+  },
+  {
+   "id": "DEMOvid0006-1",
+   "author": "viewer",
+   "text": "Cheapest 5G but no charger in box 😑",
+   "likes": 88,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0006"
+  },
+  {
+   "id": "DEMOvid0006-2",
+   "author": "viewer",
+   "text": "Check my channel for unboxing videos!!",
+   "likes": 1,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0006"
+  },
+  {
+   "id": "DEMOvid0006-3",
+   "author": "viewer",
+   "text": "First",
+   "likes": 0,
+   "reply_count": 0,
+   "published_at": "2026-11-20T10:00:00Z",
+   "is_reply": false,
+   "video_id": "DEMOvid0006"
+  }
+ ],
+ "analytics": {
+  "days": 90,
+  "errors": [],
+  "totals": {
+   "views": 1630000,
+   "watch_hours": 61200,
+   "avg_view_duration_s": 271,
+   "avg_view_pct": 43.5,
+   "subs_gained": 14100,
+   "subs_lost": 1900
+  },
+  "demographics": {
+   "age": {
+    "13–17": 6.1,
+    "18–24": 38.4,
+    "25–34": 36.2,
+    "35–44": 12.8,
+    "45–54": 4.3,
+    "55–64": 1.5,
+    "65+": 0.7
+   },
+   "gender": {
+    "male": 81.5,
+    "female": 18.5
+   }
+  },
+  "countries": [
+   {
+    "country": "IN",
+    "views": 1420000,
+    "pct": 87.1
+   },
+   {
+    "country": "AE",
+    "views": 52000,
+    "pct": 3.2
+   },
+   {
+    "country": "NP",
+    "views": 41000,
+    "pct": 2.5
+   },
+   {
+    "country": "BD",
+    "views": 35000,
+    "pct": 2.1
+   },
+   {
+    "country": "US",
+    "views": 24000,
+    "pct": 1.5
+   }
+  ],
+  "subscribed": {
+   "UNSUBSCRIBED": 71.0,
+   "SUBSCRIBED": 29.0
+  },
+  "devices": {
+   "MOBILE": 88.0,
+   "TV": 6.0,
+   "DESKTOP": 5.0,
+   "TABLET": 1.0
+  },
+  "per_video": {
+   "DEMOvid0001": {
+    "avg_view_duration_s": 312,
+    "avg_view_pct": 40.0
+   },
+   "DEMOvid0005": {
+    "avg_view_duration_s": 41,
+    "avg_view_pct": 71.0
+   }
+  },
+  "cities": [
+   {
+    "city": "Mumbai",
+    "views": 190000,
+    "pct": 24.0
+   },
+   {
+    "city": "Delhi",
+    "views": 160000,
+    "pct": 20.2
+   },
+   {
+    "city": "Bengaluru",
+    "views": 120000,
+    "pct": 15.1
+   },
+   {
+    "city": "Pune",
+    "views": 90000,
+    "pct": 11.4
+   },
+   {
+    "city": "Ahmedabad",
+    "views": 70000,
+    "pct": 8.8
+   }
+  ]
+ }
+}

@@ -1,0 +1,54 @@
+{
+  "headline": "Viewers trust your honest take and want more: a 6-month follow-up, a cheaper setup, and a moka pot comparison, but the audio mix and slow intro are costing you.",
+  "summary": "The comment section is warm and engaged. People value the no-sponsor honesty and the practical tips (tamping, milk steaming, cost breakdown). The single most repeated question is which grinder you used, because the link is missing. Many viewers in India feel ₹15,000 is not really 'budget' and ask for a cheaper or student setup. The main criticism is production: voice drops near the grinder, music is louder than narration, and the first four minutes of unboxing feel slow.",
+  "sentiment": {"positive_pct": 62, "neutral_pct": 26, "negative_pct": 12, "mood": "Appreciative and curious, with constructive complaints about sound and pacing rather than the content itself."},
+  "themes": [
+    {"name": "Honest, useful review", "summary": "Viewers praise the lack of sponsor fluff and the practical takeaways; several bought the machine because of the video.", "share_pct": 30, "sentiment": "positive", "example_ids": ["c1", "c28", "c22"]},
+    {"name": "Missing grinder details", "summary": "Lots of people ask which grinder you used and want the link that was mentioned but not added.", "share_pct": 10, "sentiment": "neutral", "example_ids": ["c2", "c9", "c17"]},
+    {"name": "Price and affordability", "summary": "₹15k feels expensive for many Indian viewers; students and others ask for a sub-₹8k setup or a cost-vs-café comparison.", "share_pct": 10, "sentiment": "mixed", "example_ids": ["c10", "c20", "c37"]},
+    {"name": "Audio and pacing", "summary": "Voice drops near the grinder, background music overpowers narration, and the 4-minute unboxing drags.", "share_pct": 15, "sentiment": "negative", "example_ids": ["c4", "c16", "c8"]},
+    {"name": "Technique and troubleshooting", "summary": "Viewers are applying your tamping and steaming tips and asking follow-ups about steam wands, descaling and grind size.", "share_pct": 20, "sentiment": "positive", "example_ids": ["c11", "c6", "c15"]},
+    {"name": "Comparisons wanted", "summary": "Requests to compare against a moka pot and a French press.", "share_pct": 8, "sentiment": "neutral", "example_ids": ["c5", "c13", "c32"]}
+  ],
+  "questions": [
+    {"text": "Which grinder did you use, and where is the link?", "mentions": 3, "example_ids": ["c2", "c9", "c17"]},
+    {"text": "What beans were you using?", "mentions": 1, "example_ids": ["c7"]},
+    {"text": "Did you modify the steam wand? Mine sputters.", "mentions": 1, "example_ids": ["c15"]},
+    {"text": "Does it work with supermarket pre-ground coffee?", "mentions": 1, "example_ids": ["c26"]},
+    {"text": "Which milk steams best, full cream or toned?", "mentions": 1, "example_ids": ["c36"]},
+    {"text": "How long does it take to heat up, and is it safe to leave plugged in?", "mentions": 2, "example_ids": ["c23", "c30"]}
+  ],
+  "requests": [
+    {"text": "A 6-month (or 1-year) durability follow-up", "mentions": 2, "example_ids": ["c3", "c12"]},
+    {"text": "A cheaper sub-₹8k or student/hostel setup", "mentions": 2, "example_ids": ["c10", "c20"]},
+    {"text": "Compare with a moka pot and a French press", "mentions": 3, "example_ids": ["c5", "c13", "c32"]},
+    {"text": "A descaling / maintenance how-to", "mentions": 1, "example_ids": ["c18"]},
+    {"text": "A full beginner series, from beans to latte art", "mentions": 1, "example_ids": ["c34"]},
+    {"text": "Add chapters/timestamps", "mentions": 1, "example_ids": ["c27"]}
+  ],
+  "complaints": [
+    {"text": "Voice volume drops near the grinder; music louder than narration", "mentions": 3, "example_ids": ["c4", "c16", "c35"]},
+    {"text": "The intro/unboxing is too long", "mentions": 2, "example_ids": ["c8", "c29"]},
+    {"text": "Shots looked under-extracted at 9:05", "mentions": 1, "example_ids": ["c21"]}
+  ],
+  "praise": [
+    {"text": "Honest, sponsor-free review", "mentions": 2, "example_ids": ["c1", "c19"]},
+    {"text": "Milk steaming and tamping tips that actually worked", "mentions": 3, "example_ids": ["c6", "c11", "c33"]},
+    {"text": "Cost breakdown at the end", "mentions": 1, "example_ids": ["c22"]},
+    {"text": "Calm editing style", "mentions": 1, "example_ids": ["c14"]}
+  ],
+  "video_ideas": [
+    "6 months later: did the ₹15k espresso setup survive?",
+    "The ₹8,000 student espresso setup",
+    "Moka pot vs French press vs budget espresso: blind taste test",
+    "How to descale and maintain a budget espresso machine",
+    "Is home espresso cheaper than café coffee? The real math"
+  ],
+  "action_items": [
+    "Pin a comment with the grinder model and link, and add it to the description today.",
+    "Add chapters so viewers can jump to tamping (approx. 6:40) and steaming (11:20).",
+    "Fix the audio mix: duck background music under narration and use a closer mic during grinding.",
+    "Trim the next intro to under 60 seconds; viewers skip to 4:00.",
+    "Reply to the cost and durability comments to tease the follow-up video."
+  ]
+}
