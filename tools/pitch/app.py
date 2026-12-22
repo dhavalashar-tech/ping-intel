@@ -672,7 +672,7 @@ PDF_DEFAULT = [x for x in PDF_SECTIONS if x != "Revenue"]   # creator earnings a
 
 @st.cache_data(ttl=3600, show_spinner="Building PDF report…")
 def pdf_for(channel_id, start, end, voice_json="", sections=tuple(PDF_DEFAULT), prepared_for="", recent_json="",
-            usp_json="", mode="pitch", contact_email="", booking_link="", studio_json=""):
+            usp_json="", mode="pitch", contact_email="", booking_link="", studio_json="", brand_about=""):
     """All arguments are part of the cache key, so the PDF is rebuilt whenever any of them changes."""
     data, _ = load_all(channel_id, start, end)
     data = dict(data)
@@ -718,6 +718,27 @@ def pdf_for(channel_id, start, end, voice_json="", sections=tuple(PDF_DEFAULT), 
                 ai_gate(channel_id)
                 data["advice"] = advise.analyse(lists, start, end, CFG["ANTHROPIC_API_KEY"],
                                                  CFG.get("ANTHROPIC_MODEL"))
+        except Exception:
+            pass
+    # Diagnosis: whole-report performance summary + key action points (front of the report)
+    if mode == "diagnosis":
+        try:
+            facts = report.report_facts(data, start, end)
+            ai_gate(channel_id)
+            summ = advise.summarise(facts, start, end, CFG["ANTHROPIC_API_KEY"], CFG.get("ANTHROPIC_MODEL"))
+            diag = dict(data.get("diag") or {})
+            diag["summary"] = summ.get("summary")
+            diag["key_takeaways"] = summ.get("key_takeaways")
+            data["diag"] = diag
+        except Exception:
+            pass
+    # Brand Pitch: decode the data against the named brand and give a fit verdict
+    if mode == "pitch" and prepared_for.strip():
+        try:
+            facts = report.report_facts(data, start, end)
+            ai_gate(channel_id)
+            data["brandfit"] = advise.brand_fit(prepared_for.strip(), brand_about.strip(), facts,
+                                                CFG["ANTHROPIC_API_KEY"], CFG.get("ANTHROPIC_MODEL"))
         except Exception:
             pass
     v = json.loads(voice_json) if voice_json and "Audience Voice" in sections else None
@@ -1187,6 +1208,12 @@ def dashboard(row):
         mode = "diagnosis" if kind.startswith("🩺") else "pitch"
         brand = st.text_input("Prepared for (brand name, optional)", key=f"brand::{cid}",
                               placeholder="e.g. Tata Sampann")
+        brand_about = ""
+        if mode == "pitch" and brand.strip():
+            brand_about = st.text_input("What does this brand sell / who's their customer? (optional)",
+                                        key=f"babout::{cid}",
+                                        placeholder="e.g. packaged spices & staples for home cooks",
+                                        help="Improves the fit check. Leave blank and we'll infer from the brand name.")
         contact_email, booking_link = "", ""
         if mode == "pitch":
             c1, c2 = st.columns(2)
@@ -1234,7 +1261,7 @@ def dashboard(row):
                                 tuple(x for x in PDF_SECTIONS if x in sections), brand or "",
                                 json.dumps(rdec) if rdec else "", json.dumps(ures) if ures else "",
                                 mode, contact_email or "", booking_link or "",
-                                (db.get_studio(cid) or {}).get("data_json", ""))
+                                (db.get_studio(cid) or {}).get("data_json", ""), brand_about or "")
             safe_name = re.sub(r"[^A-Za-z0-9]+", "_", (info or {}).get("snippet", {}).get("title", cid))
             suffix = f"_for_{re.sub(r'[^A-Za-z0-9]+', '_', brand).strip('_')}" if brand.strip() else ""
             label = "Brand Pitch" if mode == "pitch" else "Diagnosis"

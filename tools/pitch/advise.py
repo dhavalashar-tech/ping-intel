@@ -68,7 +68,14 @@ For each format (Shorts and Long-form) you get three lists of the creator's own 
 
 Compare the three for each format and judge: is what they're uploading now aligned with what performs
 best (all-time and this period)? Which themes/styles should they make MORE of, and which to drop?
-Be specific and name the themes or titles you mean. No generic advice, no hype words.
+
+WRITING RULES (important — this report is read by the creator and is paid for):
+- Be PRECISE, never vague. Name the actual video titles and the actual numbers (views, % viewed). Write
+  "'Shankarpali' still pulls 1.3M views three years on" — not "your older videos do well".
+- Talk like a person to the creator, warm and direct. No corporate filler, no hype words ("leverage",
+  "unlock", "supercharge"), no empty praise.
+- Every action must say WHAT to do, on WHICH video or format, and roughly HOW or BY WHEN — concrete enough
+  to act on tomorrow. Use a short example where it makes the point land.
 
 Return ONLY valid JSON, no prose around it:
 {{
@@ -93,4 +100,104 @@ def analyse(lists, start, end, api_key, model=None):
         data[label] = {"analysis": str(d.get("analysis", "")), "actions": list(d.get("actions", []))}
     data["overall_actions"] = list(data.get("overall_actions", []))
     return data
+
+
+def _extract(txt):
+    return json.loads(txt[txt.index("{"):txt.rindex("}") + 1])
+
+
+SUMMARY_PROMPT = """You are a YouTube strategist writing the opening of a paid channel-diagnosis report for
+the creator. You are given the key facts of the whole report as JSON (period {start} to {end}).
+
+Write the TOP of the report: a short performance summary and the few actions that matter most.
+
+WRITING RULES (this is paid, and read by the creator — get them right):
+- PRECISE, never vague. Use the real numbers and the real video titles from the data. Say "Views jumped
+  4x after the 20 Nov ad push but only 2% came from your 472k subscribers" — not "reach grew but
+  subscribers are low".
+- Talk like a person: warm, direct, honest. No corporate filler, no hype words, no empty praise.
+- Explain WHY a number matters for this channel, with a quick example where it helps.
+- Actions must be concrete: what to do, on which video/format, and roughly how or by when.
+
+Return ONLY valid JSON, no prose around it:
+{{
+  "summary": ["2-3 short paragraphs reading the whole report in plain language"],
+  "working": ["3 specific things going well, each with a number or title"],
+  "fixing": ["3 specific problems to fix, each with a number or title"],
+  "next_actions": [{{"text": "a concrete action", "section": "which area it relates to"}}]
+}}
+Give exactly 3 working, 3 fixing, and up to 5 next_actions, most important first.
+
+FACTS:
+{facts}
+"""
+
+
+def summarise(facts, start, end, api_key, model=None):
+    """Whole-report performance summary + key action points. Returns
+    {summary:[...], key_takeaways:{working, fixing, next_actions}}."""
+    txt = _v.call_claude(SUMMARY_PROMPT.format(start=start, end=end, facts=json.dumps(facts, ensure_ascii=False)),
+                         api_key, model, max_tokens=1800)
+    d = _extract(txt)
+    summ = d.get("summary")
+    if isinstance(summ, str):
+        summ = [summ]
+    return {
+        "summary": [str(x) for x in (summ or []) if x],
+        "key_takeaways": {
+            "working": [str(x) for x in d.get("working", [])][:3],
+            "fixing": [str(x) for x in d.get("fixing", [])][:3],
+            "next_actions": [a if isinstance(a, dict) else {"text": str(a)} for a in d.get("next_actions", [])][:5],
+        },
+    }
+
+
+BRANDFIT_PROMPT = """You are advising a BRAND that is deciding whether to sponsor or partner with a YouTube
+creator. Your job is to answer one question honestly: is this creator's channel a good fit for THIS brand
+and its product — yes, partly, or no?
+
+The brand: {brand}
+What the brand sells / who it targets (may be blank — infer sensibly from the brand name if so): {about}
+
+You are given the creator's audience and content facts as JSON.
+
+Decode the data FOR THE BRAND. Match the audience against the brand's likely customer. Be honest, even when
+the answer is no — a wrong match wastes the brand's money. Example of the reasoning: if 90% of the audience
+is women under 25 and the brand sells men's shaving razors, that is NOT a fit, and you say so plainly.
+
+WRITING RULES:
+- Precise, with the real numbers. "61% of viewers are women aged 25-44" — not "mostly female".
+- Each decoded point ties a specific metric to what it means for this brand.
+- Plain, honest, human language. No hype.
+
+Return ONLY valid JSON, no prose around it:
+{{
+  "verdict": one of "Strong fit", "Partial fit", "Not a fit",
+  "headline": "one sentence a brand manager could repeat to their boss",
+  "decoded": [{{"metric": "e.g. Audience 90% women 25-44", "means": "what it means for this brand"}}],
+  "reasons_for": ["why this creator could work for the brand"],
+  "reasons_against": ["honest cautions or mismatches"],
+  "best_products": ["which of the brand's products/categories fit this audience best"]
+}}
+
+FACTS:
+{facts}
+"""
+
+
+def brand_fit(brand, about, facts, api_key, model=None):
+    """Brand-suitability verdict for the Brand Pitch report."""
+    txt = _v.call_claude(
+        BRANDFIT_PROMPT.format(brand=brand or "(not named)", about=about or "", facts=json.dumps(facts, ensure_ascii=False)),
+        api_key, model, max_tokens=1600)
+    d = _extract(txt)
+    verdict = str(d.get("verdict", "")).strip() or "Partial fit"
+    return {
+        "verdict": verdict,
+        "headline": str(d.get("headline", "")),
+        "decoded": [x for x in d.get("decoded", []) if isinstance(x, dict)][:6],
+        "reasons_for": [str(x) for x in d.get("reasons_for", [])][:5],
+        "reasons_against": [str(x) for x in d.get("reasons_against", [])][:5],
+        "best_products": [str(x) for x in d.get("best_products", [])][:5],
+    }
 

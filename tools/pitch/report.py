@@ -1243,7 +1243,7 @@ def _sec_usp(pdf, data):
     if life is None:
         return
     u = data.get("usp") or {}
-    _num_section(pdf, 2, "Creator USP", f"Lifetime, since {str(life.get('since', ''))[:4]}")
+    _num_section(pdf, 3, "Creator USP", f"Lifetime, since {str(life.get('since', ''))[:4]}")
     full = pdf.w - pdf.l_margin - pdf.r_margin
     if u.get("usp"):
         y = pdf.get_y()
@@ -1395,7 +1395,7 @@ def _sec_loyalty(pdf, data):
     lo = loyalty(data)
     if not lo:
         return
-    _num_section(pdf, 5, "Do viewers stay, and do subscribers watch?",
+    _num_section(pdf, 6, "Do viewers stay, and do subscribers watch?",
                  "Do people keep watching, and do your subscribers show up?")
     tiles = []
     if "engaged" in lo:
@@ -1436,7 +1436,7 @@ def _sec_trends(pdf, data):
     y = data.get("yearly")
     if (daily is None or daily.empty) and (y is None or y.empty):
         return
-    _num_section(pdf, 6, "Trends", "Each graph marks uploads and labels its biggest peaks and dips.")
+    _num_section(pdf, 7, "Trends", "Each graph marks uploads and labels its biggest peaks and dips.")
     tr = data.get("traffic")
     ad_heavy = False
     if tr is not None and not tr.empty:
@@ -1496,7 +1496,7 @@ def _sec_traffic(pdf, data):
     tr = data.get("traffic")
     if tr is None or tr.empty:
         return
-    _num_section(pdf, 7, "Where viewers come from",
+    _num_section(pdf, 8, "Where viewers come from",
                  "Grouped into Paid, People searching, YouTube recommending and Outside YouTube.")
     full = pdf.w - pdf.l_margin - pdf.r_margin
     total = tr["views"].sum() or 1
@@ -1526,7 +1526,7 @@ def _sec_audience(pdf, data):
     demo = data.get("demo")
     if geo is None and cities is None and demo is None:
         return
-    _num_section(pdf, 8, "Who is watching", "Countries, regions and who the audience is.")
+    _num_section(pdf, 9, "Who is watching", "Countries, regions and who the audience is.")
     full = pdf.w - pdf.l_margin - pdf.r_margin
     tiles = []
     if geo is not None and not geo.empty:
@@ -1579,20 +1579,39 @@ def _sec_audience(pdf, data):
 
 
 # ---- Section 9: Key takeaways -----------------------------------------------------------------
-def _sec_takeaways(pdf, data):
+def _sec_summary(pdf, data):
+    """Section 2: the whole report in a minute — a plain-language performance summary, then the
+    key action points pulled up front (so a reader sees the headline and what to do immediately)."""
+    diag = data.get("diag") or {}
+    summary = diag.get("summary")
     kt = _diag(data, "key_takeaways")
     working = kt.get("working") or []
     fixing = kt.get("fixing") or []
     nexts = kt.get("next_actions") or [{"text": a} for a in (data.get("advice") or {}).get("overall_actions", [])[:5]]
-    if not (working or fixing or nexts):
+    if not (summary or working or fixing or nexts):
         return
-    pdf.add_page()
-    _num_section(pdf, 9, "Key takeaways", "A one-page recap you can act on without reading anything else.")
+    _num_section(pdf, 2, "Performance summary",
+                 "The whole report in a minute — what's happening on the channel, and what to do about it.")
+    if summary:
+        paras = summary if isinstance(summary, list) else [summary]
+        pdf.set_font("Noto", size=9.5)
+        pdf.set_text_color(35, 35, 35)
+        for p in paras:
+            pdf.multi_cell(0, 5.2, str(p), new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(1.5)
+    if working:
+        _box(pdf, "What's working", SKY_INK, SKY, working[:3])
+    if fixing:
+        _box(pdf, "What needs fixing", RED, ROSE, fixing[:3])
+    _key_actions(pdf, data, nexts)
+
+
+def _key_actions(pdf, data, nexts):
     full = pdf.w - pdf.l_margin - pdf.r_margin
-    _box(pdf, "What's working", SKY_INK, SKY, working[:3])
-    _box(pdf, "What needs fixing", RED, ROSE, fixing[:3])
     if nexts:
-        _heading(pdf, "Your next 5 actions")
+        if pdf.get_y() > 235:
+            pdf.add_page()
+        _heading(pdf, "Key action points — do these first", RED)
         pdf.ln(1)
         for i, a in enumerate(nexts[:5], 1):
             y = pdf.get_y()
@@ -1634,14 +1653,15 @@ def _sec_cta(pdf, data, contact_email, booking_link):
     pdf.set_x(pdf.l_margin + 6)
     pdf.set_font("Noto", "B", 15)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(0, 9, "Ready to turn this report into a growth plan?", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 9, "You've seen the numbers. Not sure which to act on first?", new_x="LMARGIN", new_y="NEXT")
     pdf.set_x(pdf.l_margin + 6)
     pdf.set_font("Noto", size=9)
     pdf.set_text_color(225, 232, 245)
-    pdf.multi_cell(full - 12, 4.8, "You now know what's working and what needs fixing. If you'd like help deciding "
-                   "where to start, Ping Network's channel strategy team can review this report with you on a call "
-                   "and build a plan for your next 90 days. YouTube Certified Partner · 12+ years growing Indian "
-                   "channels · This is a paid consultation.", new_x="LMARGIN", new_y="NEXT")
+    pdf.multi_cell(full - 12, 4.8, "A report can tell you what's happening; the hard part is knowing which fixes "
+                   "actually move the needle, and in what order. On a consultation call, Ping Network's team decodes "
+                   "this report with you — what each number means for your channel, which three things to change this "
+                   "month, and a clear 90-day plan. YouTube Certified Partner · 12+ years growing Indian channels · "
+                   "This is a paid consultation.", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(1)
     pdf.set_x(pdf.l_margin + 6)
     pdf.set_font("Noto", "B", 9)
@@ -1650,8 +1670,8 @@ def _sec_cta(pdf, data, contact_email, booking_link):
     pdf.set_fill_color(255, 255, 255)
     pdf.rect(bx, by, 52, 8, style="F")
     pdf.set_xy(bx, by + 1)
-    link = f"mailto:{email}?subject=Channel review call"
-    pdf.cell(52, 6, "Book a channel review call", align="C", link=link)
+    link = f"mailto:{email}?subject=Decode my channel report"
+    pdf.cell(52, 6, "Book a report decode call", align="C", link=link)
     pdf.set_xy(bx + 56, by + 1)
     pdf.set_font("Noto", size=8)
     pdf.set_text_color(210, 220, 240)
@@ -1659,26 +1679,133 @@ def _sec_cta(pdf, data, contact_email, booking_link):
     pdf.set_y(y + 58)
 
 
+def _brand_fit(pdf, data, brand):
+    """Brand Pitch: the brand's #1 question — is this channel a fit for them? Rendered up top."""
+    bf = data.get("brandfit")
+    if not bf:
+        return
+    who = brand.strip() if brand and brand.strip() else "your brand"
+    verdict = bf.get("verdict") or "Partial fit"
+    vcolor = {"strong fit": (31, 138, 76), "partial fit": (201, 148, 33),
+              "not a fit": (198, 40, 40)}.get(verdict.lower(), (201, 148, 33))
+    _section(pdf, f"Is this channel right for {who}?")
+    full = pdf.w - pdf.l_margin - pdf.r_margin
+    y = pdf.get_y()
+    cw = 36
+    pdf.set_fill_color(*vcolor)
+    pdf.rect(pdf.l_margin, y, cw, 9, style="F")
+    pdf.set_xy(pdf.l_margin, y + 1.6)
+    pdf.set_font("Noto", "B", 10)
+    pdf.set_text_color(255, 255, 255)
+    pdf.cell(cw, 6, verdict.upper(), align="C")
+    pdf.set_xy(pdf.l_margin + cw + 4, y)
+    pdf.set_font("Noto", "B", 10.5)
+    pdf.set_text_color(*NAVY)
+    pdf.multi_cell(full - cw - 4, 4.8, bf.get("headline", ""), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_y(max(pdf.get_y(), y + 9) + 3)
+    decoded = [d for d in bf.get("decoded", []) if isinstance(d, dict)]
+    if decoded:
+        _table(pdf, ["What the data shows", f"What it means for {who}"],
+               [(d.get("metric", ""), d.get("means", "")) for d in decoded],
+               [full * 0.38, full * 0.62], ["L", "L"], wrap=(0, 1))
+        pdf.ln(1)
+    _bullets(pdf, "Why it fits", bf.get("reasons_for", []))
+    _bullets(pdf, "Watch-outs for this brand", bf.get("reasons_against", []))
+    _bullets(pdf, "Best-matched products", bf.get("best_products", []))
+    pdf.ln(1)
+
+
+def report_facts(data, start, end):
+    """A compact, JSON-able digest of the whole report — fed to advise.summarise and advise.brand_fit
+    so the AI can write a precise summary and judge brand fit from real numbers."""
+    f = {"period": f"{start} to {end}"}
+    info = (data.get("info") or {}).get("statistics", {})
+    t = data.get("totals")
+    if t is not None and not t.empty:
+        r = t.iloc[0]
+        er = (r.get("likes", 0) + r.get("comments", 0) + r.get("shares", 0)) / max(r.get("views", 1), 1) * 100
+        f["this_period"] = {"views": int(r.get("views", 0)),
+                            "watch_hours": round(r.get("estimatedMinutesWatched", 0) / 60),
+                            "engagement_rate_pct": round(er, 2)}
+    f["lifetime"] = {"subscribers": int(info.get("subscriberCount", 0) or 0),
+                     "total_views": int(info.get("viewCount", 0) or 0),
+                     "videos": int(info.get("videoCount", 0) or 0)}
+    lo = loyalty(data)
+    if lo:
+        f["loyalty"] = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in lo.items()
+                        if k in ("engaged", "engaged_rate", "sub_views", "sub_watch", "sub_avd", "non_avd")}
+    fm = data.get("formats")
+    if fm is not None and not fm.empty:
+        tot = fm["views"].sum() or 1
+        f["format_mix_share"] = {_format_name(r.iloc[0]): round(r["views"] / tot, 3) for _, r in fm.iterrows()}
+    sl = data.get("strategy_lists") or {}
+    if sl:
+        def topn(label, key):
+            return [{"title": v["title"], "views": v["views"]} for v in (sl.get(label, {}).get(key, []) or [])[:5]]
+        f["top_longform_all_time"] = topn("Long-form", "all_time")
+        f["top_shorts_all_time"] = topn("Shorts", "all_time")
+        f["recent_longform_uploads"] = topn("Long-form", "recent")
+        f["recent_shorts_uploads"] = topn("Shorts", "recent")
+    tr = data.get("traffic")
+    if tr is not None and not tr.empty:
+        tot = tr["views"].sum() or 1
+        src, adv = {}, 0.0
+        for s, v in zip(tr.iloc[:, 0], tr["views"]):
+            src[TRAFFIC_NAMES.get(str(s), str(s))] = round(v / tot, 3)
+            if str(s) == "ADVERTISING":
+                adv = v / tot
+        f["traffic_share"] = dict(sorted(src.items(), key=lambda kv: -kv[1])[:6])
+        f["paid_share"] = round(adv, 3)
+    demo = data.get("demo")
+    if demo is not None and not demo.empty:
+        g = demo["gender"].astype(str).str.lower()
+        fem = demo[g == "female"]["viewerPercentage"].sum()
+        male = demo[g == "male"]["viewerPercentage"].sum()
+        piv = demo.pivot_table(index="ageGroup", columns="gender", values="viewerPercentage",
+                               aggfunc="sum").fillna(0)
+        core = sum(piv.loc[a].sum() for a in piv.index if a in ("age25-34", "age35-44"))
+        f["audience"] = {"women_pct": round(fem / max(fem + male, 1) * 100), "aged_25_44_pct": round(core)}
+    geo = data.get("geo")
+    if geo is not None and not geo.empty:
+        tot = geo["views"].sum() or 1
+        f["top_countries_share"] = {str(c): round(v / tot, 3)
+                                    for c, v in zip(geo["country"].head(5), geo["views"].head(5))}
+    cities = data.get("cities")
+    if cities is not None and not cities.empty:
+        tot = cities["views"].sum() or 1
+        reg = {}
+        for c, v in zip(cities["city"], cities["views"]):
+            r = REGION_OF.get(str(c).lower(), str(c))
+            reg[r] = reg.get(r, 0) + v
+        f["top_regions_share"] = {k: round(v / tot, 3) for k, v in sorted(reg.items(), key=lambda kv: -kv[1])[:4]}
+    u = data.get("usp") or {}
+    if u:
+        f["usp_line"] = u.get("usp", "")
+        f["content_themes"] = u.get("content_themes") or u.get("brand_signals") or []
+        f["best_for_brands"] = u.get("best_for_brands") or []
+    return f
+
+
 def _diagnosis_body(pdf, data, start, end, contact_email, booking_link, voice):
     global _DIAG
     _DIAG = True
     try:
         _sec_snapshot(pdf, data, start, end)
-        _sec_usp(pdf, data)
-        _sec_format(pdf, data, "Long-form", 3)
-        _sec_format(pdf, data, "Shorts", 4)
-        _sec_loyalty(pdf, data)
-        _sec_trends(pdf, data)
-        _sec_traffic(pdf, data)
-        _sec_audience(pdf, data)
-        if voice:                       # Audience Voice pages (kept per the brief)
+        _sec_summary(pdf, data)          # 2: performance summary + key action points, up front
+        _sec_usp(pdf, data)              # 3
+        _sec_format(pdf, data, "Long-form", 4)
+        _sec_format(pdf, data, "Shorts", 5)
+        _sec_loyalty(pdf, data)          # 6
+        _sec_trends(pdf, data)           # 7
+        _sec_traffic(pdf, data)          # 8
+        _sec_audience(pdf, data)         # 9
+        if voice:                        # Audience Voice pages (kept per the brief)
             if "summary" in voice:
                 _voice(pdf, voice, pitch=False)
             else:
                 for label, v in voice.items():
                     _voice(pdf, v, label, False)
-        _sec_takeaways(pdf, data)
-        _sec_cta(pdf, data, contact_email, booking_link)
+        _sec_cta(pdf, data, contact_email, booking_link)   # 10
         return bytes(pdf.output())
     finally:
         _DIAG = False
@@ -1736,6 +1863,10 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
             _actions(pdf, data)
         if pdf.page_no() == 1 and pdf.get_y() > 150:
             pdf.add_page()
+
+    # ---- brand-fit verdict (the brand's first question, up top)
+    if data.get("brandfit"):
+        _brand_fit(pdf, data, prepared_for)
 
     # ---- channel at a glance
     if show_glance:
