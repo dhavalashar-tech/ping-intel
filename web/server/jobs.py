@@ -38,9 +38,9 @@ def explain(e: Exception) -> str:
     return "Something went wrong on the server. An admin can find the details in the server log."
 
 
-def submit(user: dict, tool: str, title: str, limit: int | None, fn: Callable) -> str:
+def submit(user: dict, tool: str, title: str, limit: int | None, fn: Callable, quota: str = "") -> str:
     """fn(say) -> (result dict, pdf bytes or None, pdf file name). say(text, fraction) updates the progress bar."""
-    jid = store.start_job(user["email"], tool, title, limit)
+    jid = store.start_job(user["email"], tool, title, limit, quota)
 
     def run():
         try:

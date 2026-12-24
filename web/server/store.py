@@ -143,19 +143,19 @@ def month() -> str:
 def used(email: str) -> dict:
     with db() as c:
         rows = c.execute("SELECT tool, COUNT(*) n FROM usage WHERE email=? AND month=? GROUP BY tool", (email, month())).fetchall()
-    return {t: 0 for t in S.TOOLS} | {r["tool"]: r["n"] for r in rows}
+    return {t: 0 for t in S.QUOTAS} | {r["tool"]: r["n"] for r in rows}
 
 
-def start_job(email: str, tool: str, title: str, limit: int | None) -> str:
+def start_job(email: str, tool: str, title: str, limit: int | None, quota: str = "") -> str:
     """Count the run and create the job in one step, so two quick clicks can't slip past the limit."""
     jid = secrets.token_hex(10)
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
         try:
-            n = c.execute("SELECT COUNT(*) FROM usage WHERE email=? AND tool=? AND month=?", (email, tool, month())).fetchone()[0]
+            n = c.execute("SELECT COUNT(*) FROM usage WHERE email=? AND tool=? AND month=?", (email, quota or tool, month())).fetchone()[0]
             if limit is not None and n >= limit:
                 raise LimitReached
-            c.execute("INSERT INTO usage (email,tool,month,job,at) VALUES (?,?,?,?,?)", (email, tool, month(), jid, time.time()))
+            c.execute("INSERT INTO usage (email,tool,month,job,at) VALUES (?,?,?,?,?)", (email, quota or tool, month(), jid, time.time()))
             c.execute("INSERT INTO jobs (id,email,tool,title,status,step,created) VALUES (?,?,?,?,'queued','Waiting to start',?)",
                       (jid, email, tool, title[:200], time.time()))
             c.execute("COMMIT")

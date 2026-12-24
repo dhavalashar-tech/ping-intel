@@ -132,9 +132,9 @@ function signIn(cls = 'btn.go') {
   return me.google ? h('a.' + cls, { href: `${ROOT}/oauth/login` }, 'Sign in with Google') : h('span.tag.mid', null, 'Sign-in not set up yet');
 }
 function head(t, extra) {
-  const u = me.user && me.usage[t.id];
+  const u = me.user && me.usage[t.id], r = t.id === 'matcher' && me.user && me.usage.ranks;
   return h('div.head', null, h('div.wrap', null, h('h1', null, t.name), h('p', null, t.intro),
-    u && h('span.use', null, u.limit == null ? `${u.used} runs this month` : `${u.used} of ${u.limit} runs used this month`), extra));
+    u && h('span.use', null, u.limit == null ? `${u.used} runs this month` : `${u.used} of ${u.limit} ${r ? 'comparisons' : 'runs'} used this month`), r && h('span.use', { style: 'margin-left:8px' }, r.limit == null ? `${r.used} rank checks` : `${r.used} of ${r.limit} rank checks`), extra));
 }
 
 /* ---------- home ---------- */
@@ -433,7 +433,7 @@ async function adminPage() {
       h('p.small.soft', { style: 'overflow-wrap:anywhere' }, `Redirect address to add in Google Cloud: ${d.redirect}`)),
     block('Monthly runs per person', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, h('th', null, 'Tool'), h('th', null, 'Ping team'), h('th', null, 'Creators'))), h('tbody', null, Object.entries(me.tools).map(([t, n]) => h('tr', null, h('td', null, n), cell('team', t), cell('creator', t)))))), h('p.small.soft', null, 'Admins have no limit. Limits reset on the 1st, India time.')),
     block('Who can sign in', field('Access', mode), field('Invited creators', invited, 'One email per line.'), h('div', null, act('Save limits and access', async () => { const L = {}; for (const r in limits) { L[r] = {}; for (const t in limits[r]) { if (!limits[r][t].reportValidity()) return; L[r][t] = +limits[r][t].value; } } await api('admin', 'PUT', { limits: L, mode: mode.value, invited: invited.value.split('\n') }); toast('Saved.'); }, 'btn.go'))),
-    block('Who used what this month', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Person', 'Role', ...TEAM_TOOLS.map(t => t.short)].map(x => h('th', null, x)))), h('tbody', null, d.people.map(p => h('tr', null, h('td', null, p.email), h('td', null, p.role || 'no access'), TEAM_TOOLS.map(t => h('td', null, String(p.used[t.id]))))))))),
+    block('Who used what this month', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Person', 'Role', ...TEAM_TOOLS.map(t => t.short), 'Rank checks'].map(x => h('th', null, x)))), h('tbody', null, d.people.map(p => h('tr', null, h('td', null, p.email), h('td', null, p.role || 'no access'), [...TEAM_TOOLS.map(t => t.id), 'ranks'].map(id => h('td', null, String(p.used[id]))))))))),
     block('Ping Shield cases', d.cases.length ? h('ul.list', null, d.cases.map(c => h('li', null, h('a', { href: `${ROOT}/api/admin/cases/${encodeURIComponent(c.id)}.csv` }, c.id), ` ${c.title}`, h('div.small.soft', null, `${c.copies} copies, from ${c.email}, ${c.emailed ? 'emailed to the team' : 'not emailed'}`)))) : h('p.soft', null, 'No cases yet.'))));
 }
 

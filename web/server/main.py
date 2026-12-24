@@ -162,24 +162,25 @@ def limit_for(u: dict, tool: str) -> int | None:
 
 @app.get("/api/me")
 def me(request: Request):
-    base = {"tools": S.TOOLS, "google": bool(S.GOOGLE_CLIENT_ID and S.GOOGLE_CLIENT_SECRET), "dev": S.DEV_LOGIN}
+    base = {"tools": S.QUOTAS, "google": bool(S.GOOGLE_CLIENT_ID and S.GOOGLE_CLIENT_SECRET), "dev": S.DEV_LOGIN}
     try:
         u = current_user(request)
     except HTTPException:
         return {**base, "user": None}
     used = store.used(u["email"])
     return {**base, "user": {k: u[k] for k in ("email", "name", "picture", "role", "viewing")},
-            "usage": {t: {"used": used[t], "limit": limit_for(u, t)} for t in S.TOOLS}}
+            "usage": {t: {"used": used[t], "limit": limit_for(u, t)} for t in S.QUOTAS}}
 
 
 # ---------- running a tool ----------
-def run(u: dict, tool: str, title: str, fn) -> dict:
+def run(u: dict, tool: str, title: str, fn, quota: str = "") -> dict:
+    quota = quota or tool
     if store.running(u["email"]) >= 3:
         raise HTTPException(429, "You already have three runs in progress. Wait for one to finish.")
     try:
-        return {"job": submit(u, tool, title, limit_for(u, tool), fn)}
+        return {"job": submit(u, tool, title, limit_for(u, quota), fn, quota)}
     except store.LimitReached:
-        raise HTTPException(429, f"You've used all your {'My Media Kit' if tool == 'pitch' and not staff(u) else S.TOOLS[tool]} runs for this month. They reset on the 1st. "
+        raise HTTPException(429, f"You've used all your {'My Media Kit' if tool == 'pitch' and not staff(u) else S.QUOTAS[quota]}{'' if quota == 'ranks' else ' runs'} for this month. They reset on the 1st. "
                                  "Need more? Write to partner.support@pingnetwork.in.")
 
 
@@ -255,7 +256,7 @@ def matcher_ranks(b: Ranks, u=Depends(current_user)):
     kws = [k.strip()[:100] for k in b.keywords if k.strip()]
     if not kws:
         raise ToolError("Add at least one keyword.")
-    return run(u, "matcher", f"Search rank: {b.channel}", matcher.ranks(b.channel, kws, b.region))
+    return run(u, "matcher", f"Search rank: {b.channel}", matcher.ranks(b.channel, kws, b.region), "ranks")
 
 
 _recent: dict[str, deque] = defaultdict(deque)
@@ -513,7 +514,7 @@ def test_keys(u=Depends(admin_user)):
     return out
 
 
-Limits = dict[Literal["audience", "reupload", "matcher", "pitch", "diagnosis"], int]
+Limits = dict[Literal["audience", "reupload", "matcher", "pitch", "diagnosis", "ranks"], int]
 
 
 class AdminIn(BaseModel):

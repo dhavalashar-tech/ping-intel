@@ -294,7 +294,7 @@ def test_connect_then_pitch_and_diagnosis(server, monkeypatch):
 
 def test_admin_saves(server):
     c = signed_in(server, "boss@pingnetwork.in")
-    lim = {r: {t: 7 for t in S.TOOLS} for r in ("team", "creator")}
+    lim = {r: {t: 7 for t in S.QUOTAS} for r in ("team", "creator")}
     assert c.put("/intel/api/admin", json={"limits": lim, "mode": "team", "invited": ["New@X.com ", ""]}, headers=H).status_code == 200
     d = c.get("/intel/api/admin").json()
     assert d["limits"] == lim and d["access"]["invited"] == ["new@x.com"]
@@ -382,3 +382,22 @@ def test_fixed_lines_fit_the_channel():
     assert "Ads bring 80% of views but 25% of watch time" in t and "The core audience is men (80%" in t
     for word in ("home cooks", "Marathi", "dish name", "winter and festival"):
         assert word not in t
+
+
+def test_rank_checks_have_their_own_limit(server, monkeypatch):
+    monkeypatch.setattr(matcher, "ranks", lambda *a: lambda say: ({"kind": "ranks", "title": "R"}, None, ""))
+    monkeypatch.setattr(matcher, "analyse", lambda *a: lambda say: ({"kind": "analysis", "title": "A"}, None, ""))
+    store.set_setting("access", {"mode": "open"})
+    store.set_setting("limits", {"creator": {"ranks": 2, "matcher": 1}})
+    c = signed_in(server, "x@gmail.com", "")
+    rank = lambda: c.post("/intel/api/matcher/ranks", json={"channel": "@ifn", "keywords": ["dal"]}, headers=H)  # noqa: E731
+    compare = lambda: c.post("/intel/api/matcher/analyse", json={"ours": U, "target": U2}, headers=H)  # noqa: E731
+    for _ in range(2):
+        finish(c, rank())
+    r = rank()
+    assert r.status_code == 429 and "Search rank checks for this month" in r.json()["detail"]
+    finish(c, compare())                                    # still allowed: rank checks didn't use it up
+    assert compare().status_code == 429
+    use = c.get("/intel/api/me").json()["usage"]
+    assert use["ranks"] == {"used": 2, "limit": 2} and use["matcher"] == {"used": 1, "limit": 1}
+    assert len(c.get("/intel/api/jobs?tool=matcher").json()["jobs"]) == 3

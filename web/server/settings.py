@@ -61,10 +61,12 @@ TOOLS = {
     "pitch": "PING Pitch",
     "diagnosis": "Channel Diagnosis",
 }
+# What is counted. A rank check is part of the Feed Matcher but uses no AI, so it has a limit of its own.
+QUOTAS = {**TOOLS, "ranks": "Search rank checks"}
 # Runs per person per calendar month (India time). An admin changes these on the Admin page. None = no limit.
 DEFAULT_LIMITS = {
-    "team": {"audience": 40, "reupload": 20, "matcher": 40, "pitch": 40, "diagnosis": 40},
-    "creator": {"audience": 3, "reupload": 2, "matcher": 3, "pitch": 1, "diagnosis": 1},
+    "team": {"audience": 40, "reupload": 20, "matcher": 40, "pitch": 40, "diagnosis": 40, "ranks": 100},
+    "creator": {"audience": 3, "reupload": 2, "matcher": 3, "pitch": 1, "diagnosis": 1, "ranks": 10},
 }
 
 
