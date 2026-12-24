@@ -30,6 +30,8 @@ const local = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const ago = n => { const d = new Date(); d.setDate(d.getDate() - n); return local(d); };
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const safe = u => /^(https:\/\/|data:image\/|samples\/)/.test(u || '') ? (u.startsWith('samples/') ? (PREVIEW ? PREVIEW.images[u] : `${ROOT}/${u}`) : u) : '';
+const out = (url, text) => h('a', { href: url, target: '_blank', rel: 'noopener' }, text);
+const topResult = r => !r.top?.video_id ? r.top_result : [out(watch(r.top.video_id), r.top.title), h('div.small', null, 'Channel: ', r.top.channel_id ? out(`https://www.youtube.com/channel/${encodeURIComponent(r.top.channel_id)}`, r.top.channel) : r.top.channel, r.top.views_text && `, ${r.top.views_text}`)];
 const watch = id => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
 const bullets = (a, cls = 'bul') => a && a.length ? h('ul.' + cls, null, a.map(x => h('li', null, x))) : null;
 const block = (title, ...kids) => kids.flat(9).some(k => k != null && k !== false) ? h('section.stack', null, h('h2', null, title), kids) : null;
@@ -351,7 +353,7 @@ const RENDER = {
   matcher(d, job) {
     if (d.kind === 'ranks') {
       const found = d.rows.filter(r => r.our_best_position).length;
-      return [h('p.lead', null, `${d.channel.title} shows up for ${found} of ${d.rows.length} keywords`), h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Keyword', 'Our position', 'Our video', 'Top result'].map(x => h('th', null, x)))), h('tbody', null, d.rows.map(r => h('tr', null, h('td', null, h('b', null, r.keyword)), h('td', null, r.error ? 'Not checked' : r.our_best_position || `Not in the first ${r.results_checked}`), h('td', null, r.our_video), h('td', null, r.top_result))))))];
+      return [h('p.lead', null, `${d.channel.title} shows up for ${found} of ${d.rows.length} keywords`), h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Keyword', 'Our position', 'Our video', 'Top result'].map(x => h('th', null, x)))), h('tbody', null, d.rows.map(r => h('tr', null, h('td', null, h('b', null, r.keyword)), h('td', null, r.error ? 'Not checked' : r.our_best_position || `Not in the first ${r.results_checked}`), h('td', null, r.our_video_id ? out(watch(r.our_video_id), r.our_video) : ''), h('td', null, topResult(r)))))))];
     }
     const p = d.presence, o = d.observed;
     const verdict = !o.runs_ok ? 'We couldn\'t see YouTube\'s suggestions this time' : p.exact.length ? `Yes, our video already shows up next to the target, best at number ${p.exact[0].best_position}` : p.same_channel.length ? 'Other videos from our channel show up next to the target, but not this one' : 'Our video doesn\'t show up next to the target yet';

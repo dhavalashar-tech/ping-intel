@@ -210,6 +210,7 @@ def test_ranks(server, monkeypatch):
     monkeypatch.setattr(matcher.search, "search_page_results", lambda kw, gl: [{"position": 1, "title": "t", "channel": "IFN", "channel_id": CID, "video_id": "v"}])
     j = finish(signed_in(server), server.post("/intel/api/matcher/ranks", json={"channel": "@ifn", "keywords": ["dal"]}, headers=H))
     assert j["status"] == "done" and j["result"]["rows"][0]["our_best_position"] == 1
+    assert j["result"]["rows"][0]["top"] == {"video_id": "v", "title": "t", "channel": "IFN", "channel_id": CID, "views_text": ""}
 
 
 AI = {"summary": "s", "sentiment": {"positive": 60, "neutral": 30, "negative": 10}, "themes": [], "questions": [], "content_requests": [], "complaints": [], "brand_signals": [],

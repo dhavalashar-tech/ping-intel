@@ -139,6 +139,7 @@ def check_keywords(keywords: list[str], method: str, channel_id: str, channel_ti
                 "our_videos_in_results": len(mine),
                 "results_checked": len(res),
                 "top_result": f"{top.get('title', '')} — {top.get('channel', '')}" if top else "",
+                "top": {k: top.get(k, "") for k in ("video_id", "title", "channel", "channel_id", "views_text")} if top else None,
                 "error": "",
             })
         except Exception as e:
