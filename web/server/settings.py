@@ -1,0 +1,85 @@
+"""All configuration, read once from environment variables (or web/.env for local runs)."""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+WEB = Path(__file__).resolve().parent.parent
+REPO = WEB.parent
+
+# The five tools' engines live in tools/ and are reused as they are.
+for p in (REPO, REPO / "tools" / "audience", REPO / "tools" / "reupload", REPO / "tools" / "matcher"):
+    if str(p) not in sys.path:
+        sys.path.append(str(p))
+
+
+def _load_env_file(path: Path) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+if not os.environ.get("PING_INTEL_NO_ENV_FILE"):
+    _load_env_file(WEB / ".env")
+
+
+def env(name: str, default: str = "") -> str:
+    return (os.environ.get(name) or default).strip()
+
+
+BASE_URL = env("BASE_URL", "http://localhost:8000").rstrip("/")
+ROOT = urlsplit(BASE_URL).path.rstrip("/")            # "/intel" when served at mcn.pingnetwork.in/intel, else ""
+SECURE = BASE_URL.startswith("https://")
+DATA_DIR = Path(env("DATA_DIR", str(WEB / "data")))
+TEAM_DOMAIN = env("TEAM_DOMAIN", "pingnetwork.in").lower()
+ADMIN_EMAILS = {e.strip().lower() for e in env("ADMIN_EMAILS").split(",") if e.strip()}
+RETENTION_DAYS = int(env("RETENTION_DAYS", "30"))
+ANTHROPIC_MODEL = env("ANTHROPIC_MODEL") or None      # None = each engine's own default
+
+GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID")
+GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET")
+ENCRYPTION_KEY = env("TOKEN_ENCRYPTION_KEY")
+REDIRECT_URI = f"{BASE_URL}/oauth/callback"           # register exactly this in Google Cloud
+
+# Password-free sign-in for a developer's own machine. Ignored on any real address.
+DEV_LOGIN = env("DEV_LOGIN") == "1" and urlsplit(BASE_URL).hostname in ("localhost", "127.0.0.1")
+
+TOOLS = {
+    "audience": "Audience Voice Notes",
+    "reupload": "Reupload Finder",
+    "matcher": "Suggested Feed Matcher",
+    "pitch": "PING Pitch",
+    "diagnosis": "Channel Diagnosis",
+}
+# Runs per person per calendar month (India time). An admin changes these on the Admin page. None = no limit.
+DEFAULT_LIMITS = {
+    "team": {"audience": 40, "reupload": 20, "matcher": 40, "pitch": 40, "diagnosis": 40},
+    "creator": {"audience": 3, "reupload": 2, "matcher": 3, "pitch": 1, "diagnosis": 1},
+}
+
+
+def key_status() -> list[dict]:
+    """What is set up and what is missing. Never returns a value, only whether it is there."""
+    g = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+    return [
+        {"id": "google", "name": "Google sign-in", "ok": g, "needed": True, "vars": "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET",
+         "for": "Signing in, and connecting channels for Pitch and Diagnosis"},
+        {"id": "encryption", "name": "Encryption key", "ok": bool(ENCRYPTION_KEY), "needed": True, "vars": "TOKEN_ENCRYPTION_KEY",
+         "for": "Storing channel access safely"},
+        {"id": "youtube", "name": "YouTube Data API", "ok": bool(env("YOUTUBE_API_KEY")), "needed": True, "vars": "YOUTUBE_API_KEY",
+         "for": "Every tool"},
+        {"id": "anthropic", "name": "Claude AI", "ok": bool(env("ANTHROPIC_API_KEY")), "needed": True, "vars": "ANTHROPIC_API_KEY",
+         "for": "Written analysis in every tool"},
+        {"id": "gemini", "name": "Gemini", "ok": bool(env("GEMINI_API_KEY")), "needed": False, "vars": "GEMINI_API_KEY",
+         "for": "Backup transcripts in Reupload Finder, second opinion in Feed Matcher"},
+        {"id": "transcripts", "name": "Transcript service", "ok": bool(env("YT_TRANSCRIPT_IO_TOKEN")), "needed": False,
+         "vars": "YT_TRANSCRIPT_IO_TOKEN", "for": "Backup transcripts when YouTube blocks the server"},
+        {"id": "email", "name": "Case email", "ok": bool(env("SMTP_HOST") and env("CASE_EMAIL_TO")), "needed": False,
+         "vars": "SMTP_HOST, SMTP_USER, SMTP_PASSWORD, CASE_EMAIL_TO", "for": "Emailing Ping Shield cases to the team"},
+    ]

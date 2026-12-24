@@ -401,7 +401,7 @@ def _usp(pdf, life, u, pitch=False):
 def _recent(pdf, df, dec, pitch=False):
     """Diagnosis: latest 10 uploads, very new ones labelled 'Processing' and left out of averages.
     Pitch: the last 10 uploads older than 3 days, so no rows of zeros."""
-    import recent as _rc
+    from tools.pitch import recent as _rc
     df = (_rc.settled(df) if pitch else _rc.latest(df)).reset_index(drop=True)
     if df.empty:
         return
@@ -668,7 +668,7 @@ def loyalty(data):
 
 
 def _reach(pdf, data):
-    import reach as _r
+    from tools.pitch import reach as _r
     df = data.get("reach")
     t = _r.totals(df)
     if not t:
@@ -689,7 +689,7 @@ def _reach(pdf, data):
 
 
 def _viewer_mix(pdf, data):
-    import studio_import
+    from tools.pitch import studio_import
     sm = studio_import.summary(data.get("studio_viewers") or {})
     if not sm:
         return
@@ -865,13 +865,13 @@ def summary_points(data, start, end, voice=None, pitch=False):
         txt = "; ".join(bits)
         pts.append(("Loyalty", txt[:1].upper() + txt[1:] + "."))
     if data.get("reach") is not None:
-        import reach as _r
+        from tools.pitch import reach as _r
         rt = _r.totals(data["reach"])
         if rt:
             pts.append(("Impressions", f"YouTube showed the videos {_n(rt['impressions'])} times; "
                                  f"{rt['ctr']:.1f}% of those impressions turned into a view."))
     if data.get("studio_viewers"):
-        import studio_import
+        from tools.pitch import studio_import
         sm = studio_import.summary(data["studio_viewers"])
         if sm:
             pts.append(("Audience mix", f"{sm['new_share']:.0%} of viewers were new to the channel, "
@@ -938,7 +938,7 @@ def summary_points(data, start, end, voice=None, pitch=False):
                                                  for c in cw[:3]) + "."))
     rec = data.get("recent")
     if rec is not None and not rec.empty:
-        import recent as _rc
+        from tools.pitch import recent as _rc
         rec = _rc.settled(rec)          # leave out uploads YouTube hasn't finished counting
         if not rec.empty:
             best = rec.loc[rec["engagement_rate"].idxmax()]

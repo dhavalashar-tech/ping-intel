@@ -1,0 +1,7 @@
+**/.git
+**/.env
+**/__pycache__
+web/data
+web/preview
+web/tests
+**/*.db

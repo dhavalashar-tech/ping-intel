@@ -1,0 +1,282 @@
+{
+ "kind": "pitch",
+ "title": "Demo Kitchen (sample data) for Demo Cookware (sample)",
+ "channel": {
+  "title": "Demo Kitchen (sample data)",
+  "handle": "@demokitchen",
+  "thumbnail": "",
+  "subscribers": 286000,
+  "views": 31450000
+ },
+ "start": "2026-11-01",
+ "end": "2026-11-28",
+ "tiles": [
+  [
+   "Views (period)",
+   "1,301,300"
+  ],
+  [
+   "Watch hours",
+   "50,968"
+  ],
+  [
+   "Engagement rate",
+   "5.03%"
+  ],
+  [
+   "Women viewers",
+   "63%"
+  ],
+  [
+   "Top city",
+   "Mumbai"
+  ],
+  [
+   "Views from Shorts",
+   "49%"
+  ]
+ ],
+ "points": [
+  [
+   "Positioning",
+   "The practical home cook for small kitchens: everyday Indian food that works with one stove, one pot and little time."
+  ],
+  [
+   "Reach",
+   "1,301,300 views and 50,968 watch hours in 01 Nov–28 Nov 2026; +3,790 net subscribers. Viewers watch 2:21 per view on average."
+  ],
+  [
+   "Engagement",
+   "5.03% of views led to a like, comment or share (44,872 likes, 6,848 comments, 13,697 shares)."
+  ],
+  [
+   "Loyalty",
+   "74% of views were engaged views (watched past the first few seconds); subscribers bring 19% of views and 31% of watch time."
+  ],
+  [
+   "Discovery",
+   "Most views come from shorts feed (38%); YouTube ads bring 0%."
+  ],
+  [
+   "Audience",
+   "Mostly women (63% in India), aged 25-34 and 35-44 (63% together). 80% of views come from India."
+  ],
+  [
+   "Top cities",
+   "Mumbai (28%), Delhi (23%), Pune (16%), Bengaluru (15%) of views from the top 25 cities."
+  ],
+  [
+   "Shorts vs long-form",
+   "Shorts bring 49% of views and 11% of watch time; long-form brings the other 89% of watch time."
+  ],
+  [
+   "Best time to pitch",
+   "Watch time peaks in Nov 2026, Oct 2026, Sep 2026 (last 12 months)."
+  ],
+  [
+   "What works best",
+   "One pot meals and dabba planning (38% of top views); Quick kitchen fixes (34% of top views)."
+  ],
+  [
+   "Latest uploads",
+   "Last 10 settled uploads average 4.46% engagement; best: “Green chutney that stays green” (5.90%)."
+  ],
+  [
+   "What viewers say",
+   "Comments are 71% positive on long-form videos. Brand signals: Kadhai and tawa: viewers ask for links; Lunch boxes: asked under the dabba plan."
+  ]
+ ],
+ "brand": "Demo Cookware (sample)",
+ "brandfit": {
+  "verdict": "Strong fit",
+  "headline": "The viewers are already asking which pot is in the video.",
+  "decoded": [
+   {
+    "metric": "63% of viewers are 25 to 44",
+    "means": "The age when people set up and upgrade a kitchen."
+   },
+   {
+    "metric": "63% women, 37% men",
+    "means": "Fits a home cookware buyer, with a real share of men who cook."
+   },
+   {
+    "metric": "Cookware questions are the second biggest comment theme",
+    "means": "Interest is there before any ad runs."
+   }
+  ],
+  "reasons_for": [
+   "Pots and tawas are on screen in every long video.",
+   "One pot recipes show the product in use, not only in hand."
+  ],
+  "reasons_against": [
+   "About a fifth of views come from outside India, so check where you deliver."
+  ],
+  "best_products": [
+   "Non-stick kadhai",
+   "Tawa",
+   "Pressure cooker"
+  ]
+ },
+ "usp": {
+  "usp": "The practical home cook for small kitchens: everyday Indian food that works with one stove, one pot and little time.",
+  "strengths": [
+   {
+    "title": "Everyday problems, solved fast",
+    "evidence": "The garlic peeling Short is the top video of all time."
+   },
+   {
+    "title": "Long videos hold attention",
+    "evidence": "The dal makhani video keeps viewers for over four minutes on average."
+   },
+   {
+    "title": "Older videos still work",
+    "evidence": "Videos from 2025 are still among this period's top ten."
+   }
+  ],
+  "content_that_works": [
+   {
+    "category": "One pot meals and dabba planning",
+    "share_of_top_views_pct": 38,
+    "why": "Two of the top four long videos.",
+    "examples": [
+     "One pot rajma for hostel kitchens"
+    ]
+   },
+   {
+    "category": "Quick kitchen fixes",
+    "share_of_top_views_pct": 34,
+    "why": "Short, searchable and shared often.",
+    "examples": [
+     "Peel garlic in 20 seconds"
+    ]
+   }
+  ],
+  "formats": "Shorts bring new viewers; long videos bring almost all of the watch time.",
+  "best_for_brands": [
+   "Cookware: viewers ask which pot and tawa is used",
+   "Spices and staples: every recipe names its masalas",
+   "Storage and lunch boxes: the dabba series"
+  ],
+  "watch_outs": [
+   "Vlogs and Q&A get under a tenth of the views of recipes."
+  ]
+ },
+ "summary": null,
+ "takeaways": null,
+ "daily": [
+  [
+   "2026-11-01",
+   45455
+  ],
+  [
+   "2026-11-02",
+   45593
+  ],
+  [
+   "2026-11-03",
+   42499
+  ],
+  [
+   "2026-11-04",
+   36812
+  ],
+  [
+   "2026-11-05",
+   39622
+  ],
+  [
+   "2026-11-06",
+   45763
+  ],
+  [
+   "2026-11-07",
+   54120
+  ],
+  [
+   "2026-11-08",
+   38181
+  ],
+  [
+   "2026-11-09",
+   40744
+  ],
+  [
+   "2026-11-10",
+   42867
+  ],
+  [
+   "2026-11-11",
+   38363
+  ],
+  [
+   "2026-11-12",
+   44858
+  ],
+  [
+   "2026-11-13",
+   46929
+  ],
+  [
+   "2026-11-14",
+   54353
+  ],
+  [
+   "2026-11-15",
+   41054
+  ],
+  [
+   "2026-11-16",
+   45179
+  ],
+  [
+   "2026-11-17",
+   38961
+  ],
+  [
+   "2026-11-18",
+   89688
+  ],
+  [
+   "2026-11-19",
+   66528
+  ],
+  [
+   "2026-11-20",
+   54358
+  ],
+  [
+   "2026-11-21",
+   48078
+  ],
+  [
+   "2026-11-22",
+   42101
+  ],
+  [
+   "2026-11-23",
+   37596
+  ],
+  [
+   "2026-11-24",
+   44974
+  ],
+  [
+   "2026-11-25",
+   37028
+  ],
+  [
+   "2026-11-26",
+   45246
+  ],
+  [
+   "2026-11-27",
+   45976
+  ],
+  [
+   "2026-11-28",
+   48374
+  ]
+ ],
+ "notes": [],
+ "sample": true
+}

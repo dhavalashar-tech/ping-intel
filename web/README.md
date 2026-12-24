@@ -1,0 +1,51 @@
+# PING Intel web app
+
+The website version of the suite, made to sit with mcn.pingnetwork.in. It is not Streamlit. It reuses the engines in `tools/`; the Streamlit suite (`app.py`) still works and is separate.
+
+| Tool | Uses |
+|---|---|
+| PING Pitch, Channel Diagnosis | `tools/pitch` (report, prompts, storage) |
+| Audience Voice Notes | `tools/audience/yt_feedback` |
+| Suggested Feed Matcher | `tools/matcher/sfm` |
+| Reupload Finder | `tools/reupload/reupload_finder` |
+
+## Put it live
+
+mcn.pingnetwork.in is WordPress, which can't run Python. The app needs a small server of its own (1 to 2 GB RAM, with a disk that is kept between restarts). Two ways to join them:
+
+- **Recommended: `intel.pingnetwork.in`**, like `kaaching.pingnetwork.in`. Add a DNS record for the server, then add a menu link in WordPress.
+- **`mcn.pingnetwork.in/intel`**: the WordPress web server forwards `/intel/` to this app. Set `BASE_URL=https://mcn.pingnetwork.in/intel`. Example for nginx: `location /intel/ { proxy_pass http://APP_SERVER:8000; proxy_set_header Host $host; client_max_body_size 5m; }`
+
+Steps:
+
+1. `cp web/.env.example web/.env` and fill it in on the server.
+2. `docker build -f web/Dockerfile -t ping-intel .`
+3. `docker run -d --restart unless-stopped --env-file web/.env -v ping_intel_data:/data -p 127.0.0.1:8000:8000 ping-intel`
+4. Put HTTPS in front (nginx or Caddy) for the address in `BASE_URL`. Sign-in cookies only work over HTTPS.
+5. In Google Cloud, open the OAuth client and add the redirect address `BASE_URL/oauth/callback`. Enable YouTube Data API v3, YouTube Analytics API and YouTube Reporting API.
+6. Sign in as an admin, open **Admin**, press **Test YouTube and Claude keys**, and set the monthly limits.
+7. Back up the `/data` volume and `TOKEN_ENCRYPTION_KEY`. Without that key, connected channels must be connected again.
+
+Until Google verifies the OAuth app, channel owners see an "unverified app" warning and Google limits it to 100 people in total.
+
+## Rules built in
+
+- Ping team: Google accounts in the `TEAM_DOMAIN` Workspace. Creators: only invited emails, unless an admin opens it to everyone.
+- Monthly limits per person and tool, changed on the Admin page. Failed runs aren't counted. Admins have no limit.
+- Each person sees only their own reports. Connected channels are visible to the whole Ping team; a creator sees only their own.
+- Reports are deleted after `RETENTION_DAYS`. YouTube's API policy limits how long its data may be stored without refreshing, so check it before raising this.
+- Channel access is view-only and stored encrypted. Removing a channel also revokes it with Google.
+
+## Not moved over yet
+
+Google Trends, Search Console and automatic before/after analytics (Feed Matcher); the Studio "new, casual and regular viewers" upload and choosing report sections (Pitch); Razorpay plans (Audience Voice). They still work in the old tools.
+
+## Develop
+
+```
+pip install -r web/requirements.txt pytest httpx
+DEV_LOGIN=1 uvicorn web.server.main:app --reload     # http://localhost:8000, no Google needed on your own machine
+python -m pytest web/tests                            # fake Google, YouTube and AI
+python web/make_samples.py                            # rebuild the sample reports
+python web/make_preview.py                            # one-file preview with sample data
+```

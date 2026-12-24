@@ -1,0 +1,526 @@
+{
+ "title": "Butter Chicken Recipe | Demo Kitchen",
+ "ours": {
+  "id": "sampleours1",
+  "title": "Butter Chicken Recipe | Demo Kitchen",
+  "channel": "Demo Kitchen",
+  "url": "",
+  "thumbnail": "",
+  "views": 21400,
+  "duration_s": 372
+ },
+ "target": {
+  "id": "sampletarg1",
+  "title": "Restaurant Style Butter Chicken: smoky dhungar gravy at home",
+  "channel": "Tandoor Tales",
+  "url": "",
+  "thumbnail": "",
+  "views": 4180000,
+  "duration_s": 870
+ },
+ "compare": [
+  {
+   "Check": "Title length (chars)",
+   "Ours": 36,
+   "Target": 60
+  },
+  {
+   "Check": "Duration (min)",
+   "Ours": 6.2,
+   "Target": 14.5
+  },
+  {
+   "Check": "Description length (chars)",
+   "Ours": 48,
+   "Target": 173
+  },
+  {
+   "Check": "Chapters in description",
+   "Ours": "no",
+   "Target": "yes"
+  },
+  {
+   "Check": "Tags",
+   "Ours": 3,
+   "Target": 6
+  },
+  {
+   "Check": "Hashtags",
+   "Ours": 0,
+   "Target": 0
+  },
+  {
+   "Check": "Age (days)",
+   "Ours": 74,
+   "Target": 410
+  },
+  {
+   "Check": "Views",
+   "Ours": 21400,
+   "Target": 4180000
+  },
+  {
+   "Check": "Like rate (%)",
+   "Ours": 2.5,
+   "Target": 2.5
+  },
+  {
+   "Check": "Audio language",
+   "Ours": "hi",
+   "Target": "hi"
+  }
+ ],
+ "observed": {
+  "runs_ok": 3,
+  "errors": [],
+  "videos": [
+   {
+    "video_id": "neighbour00",
+    "title": "Murgh Makhani like a dhaba, no oven",
+    "channel": "Highway Dhaba Kitchen",
+    "views_text": "23 lakh views",
+    "length_text": "16:31",
+    "published_text": "",
+    "seen": 3,
+    "seen_pct": 100,
+    "avg_position": 1.3,
+    "best_position": 1
+   },
+   {
+    "video_id": "neighbour01",
+    "title": "Garlic naan on tawa, soft every time",
+    "channel": "Tawa Diaries",
+    "views_text": "44 lakh views",
+    "length_text": "8:26",
+    "published_text": "",
+    "seen": 3,
+    "seen_pct": 100,
+    "avg_position": 2.3,
+    "best_position": 2
+   },
+   {
+    "video_id": "neighbour02",
+    "title": "Cashew gravy base for 5 restaurant style curries",
+    "channel": "Batch Cook Bharat",
+    "views_text": "9 lakh views",
+    "length_text": "11:17",
+    "published_text": "",
+    "seen": 3,
+    "seen_pct": 100,
+    "avg_position": 3.3,
+    "best_position": 3
+   },
+   {
+    "video_id": "neighbour03",
+    "title": "Smoky dhungar trick explained",
+    "channel": "Spice Lab Demo",
+    "views_text": "35 lakh views",
+    "length_text": "9:55",
+    "published_text": "",
+    "seen": 3,
+    "seen_pct": 100,
+    "avg_position": 4.3,
+    "best_position": 4
+   },
+   {
+    "video_id": "neighbour04",
+    "title": "Paneer butter masala, restaurant style gravy",
+    "channel": "Tandoor Tales",
+    "views_text": "30 lakh views",
+    "length_text": "11:45",
+    "published_text": "",
+    "seen": 3,
+    "seen_pct": 100,
+    "avg_position": 5.3,
+    "best_position": 5
+   },
+   {
+    "video_id": "neighbour05",
+    "title": "Chicken tikka without tandoor",
+    "channel": "Tawa Diaries",
+    "views_text": "8 lakh views",
+    "length_text": "12:57",
+    "published_text": "",
+    "seen": 2,
+    "seen_pct": 67,
+    "avg_position": 6.3,
+    "best_position": 6
+   },
+   {
+    "video_id": "neighbour06",
+    "title": "Dal makhani, slow cooked, restaurant style",
+    "channel": "Highway Dhaba Kitchen",
+    "views_text": "55 lakh views",
+    "length_text": "13:05",
+    "published_text": "",
+    "seen": 2,
+    "seen_pct": 67,
+    "avg_position": 7.3,
+    "best_position": 7
+   },
+   {
+    "video_id": "neighbour07",
+    "title": "5 mistakes that split your makhani gravy",
+    "channel": "Spice Lab Demo",
+    "views_text": "43 lakh views",
+    "length_text": "13:38",
+    "published_text": "",
+    "seen": 2,
+    "seen_pct": 67,
+    "avg_position": 8.3,
+    "best_position": 8
+   }
+  ]
+ },
+ "neighbours": {
+  "videos": 8,
+  "median_duration_min": 12.3,
+  "median_age_days": 218,
+  "median_title_len": 38,
+  "share_with_chapters_%": 100,
+  "top_channels": [
+   [
+    "Highway Dhaba Kitchen",
+    2
+   ],
+   [
+    "Tawa Diaries",
+    2
+   ],
+   [
+    "Spice Lab Demo",
+    2
+   ],
+   [
+    "Batch Cook Bharat",
+    1
+   ],
+   [
+    "Tandoor Tales",
+    1
+   ]
+  ],
+  "common_title_words": [
+   [
+    "makhani",
+    3
+   ],
+   [
+    "style",
+    3
+   ],
+   [
+    "restaurant",
+    3
+   ],
+   [
+    "gravy",
+    3
+   ],
+   [
+    "oven",
+    1
+   ],
+   [
+    "dhaba",
+    1
+   ],
+   [
+    "murgh",
+    1
+   ],
+   [
+    "time",
+    1
+   ],
+   [
+    "garlic",
+    1
+   ],
+   [
+    "soft",
+    1
+   ],
+   [
+    "naan",
+    1
+   ],
+   [
+    "every",
+    1
+   ],
+   [
+    "tawa",
+    1
+   ],
+   [
+    "cashew",
+    1
+   ],
+   [
+    "base",
+    1
+   ]
+  ]
+ },
+ "presence": {
+  "exact": [],
+  "same_channel": []
+ },
+ "gaps": [
+  {
+   "term": "gravy",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 8.5
+  },
+  {
+   "term": "style",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 8.2
+  },
+  {
+   "term": "cashew gravy",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 8.2
+  },
+  {
+   "term": "restaurant",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 8.2
+  },
+  {
+   "term": "cashew",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 8.2
+  },
+  {
+   "term": "restaurant style",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 8.2
+  },
+  {
+   "term": "gravy kasuri",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 7.9
+  },
+  {
+   "term": "kasuri",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 7.9
+  },
+  {
+   "term": "kasuri methi",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 7.9
+  },
+  {
+   "term": "methi",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 7.9
+  },
+  {
+   "term": "marinade",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 7.6
+  },
+  {
+   "term": "tips marinade",
+   "in_target": "",
+   "neighbours_using_%": 100,
+   "score": 5.0
+  },
+  {
+   "term": "serve",
+   "in_target": "",
+   "neighbours_using_%": 100,
+   "score": 5.0
+  },
+  {
+   "term": "tips",
+   "in_target": "",
+   "neighbours_using_%": 100,
+   "score": 5.0
+  },
+  {
+   "term": "style cashew",
+   "in_target": "",
+   "neighbours_using_%": 100,
+   "score": 5.0
+  },
+  {
+   "term": "gravy serve",
+   "in_target": "",
+   "neighbours_using_%": 100,
+   "score": 5.0
+  },
+  {
+   "term": "marinade tips",
+   "in_target": "",
+   "neighbours_using_%": 100,
+   "score": 5.0
+  },
+  {
+   "term": "marinade gravy",
+   "in_target": "",
+   "neighbours_using_%": 100,
+   "score": 5.0
+  },
+  {
+   "term": "methi marinade",
+   "in_target": "",
+   "neighbours_using_%": 100,
+   "score": 5.0
+  },
+  {
+   "term": "makhani",
+   "in_target": "yes",
+   "neighbours_using_%": 38,
+   "score": 4.17
+  },
+  {
+   "term": "dhungar",
+   "in_target": "yes",
+   "neighbours_using_%": 12,
+   "score": 4.12
+  },
+  {
+   "term": "smoky dhungar",
+   "in_target": "yes",
+   "neighbours_using_%": 12,
+   "score": 3.52
+  },
+  {
+   "term": "smoky",
+   "in_target": "yes",
+   "neighbours_using_%": 12,
+   "score": 3.52
+  },
+  {
+   "term": "garlic naan",
+   "in_target": "yes",
+   "neighbours_using_%": 12,
+   "score": 3.23
+  },
+  {
+   "term": "garlic",
+   "in_target": "yes",
+   "neighbours_using_%": 12,
+   "score": 3.23
+  }
+ ],
+ "shared": [
+  "butter",
+  "chicken",
+  "butter chicken",
+  "home",
+  "tomato"
+ ],
+ "viewer_words": [
+  "smoky",
+  "charcoal cashew",
+  "cashew restaurant",
+  "restaurant naan",
+  "naan",
+  "restaurant",
+  "charcoal",
+  "cashew",
+  "smoky charcoal"
+ ],
+ "said": {
+  "ours": {
+   "count": 48,
+   "terms": [
+    "easy",
+    "tasty",
+    "butter",
+    "tomato"
+   ],
+   "questions": [
+    "Can I use less butter?"
+   ]
+  },
+  "target": {
+   "count": 200,
+   "terms": [
+    "smoky",
+    "charcoal",
+    "cashew",
+    "restaurant",
+    "naan"
+   ],
+   "questions": [
+    "How do I get the smoky taste without charcoal?",
+    "What can I use instead of cashew?",
+    "Can I freeze the gravy?"
+   ]
+  }
+ },
+ "recs": {
+  "Claude": {
+   "rec": {
+    "diagnosis": "YouTube reads this video as a quick basic recipe, while the target sits in a cluster about restaurant style, smoky gravy. Your video does show the cashew gravy and the dhungar step, but the title, description and first minute never say so.",
+    "priority": [
+     "Put 'restaurant style' and the smoky dhungar step in the title, because the video already shows both.",
+     "Rewrite the first two description lines around the cashew gravy, and add chapters.",
+     "Change the thumbnail to a close-up of the gravy with visible smoke.",
+     "Group it in a playlist with your garlic naan and dal makhani videos."
+    ],
+    "titles": [
+     {
+      "title": "Restaurant Style Butter Chicken at Home, with Smoky Dhungar",
+      "why": "Matches the words the target's viewers already follow, and stays true to your video."
+     },
+     {
+      "title": "Butter Chicken with Silky Cashew Gravy (No Tandoor)",
+      "why": "Leads with the gravy, which is the most common topic next to the target."
+     },
+     {
+      "title": "Why Restaurant Butter Chicken Tastes Smoky, and How to Do It",
+      "why": "Answers the question viewers ask most under the target video."
+     }
+    ],
+    "description_first_lines": "Restaurant style butter chicken at home: silky cashew tomato gravy, kasuri methi and a two minute dhungar for the smoky finish. No tandoor or oven needed.",
+    "chapters": [
+     "0:00 Marinade",
+     "1:20 Cashew tomato gravy",
+     "3:45 Dhungar",
+     "5:10 Serving"
+    ],
+    "tags": [
+     "restaurant style butter chicken",
+     "murgh makhani",
+     "cashew gravy",
+     "dhungar",
+     "kasuri methi",
+     "butter chicken without tandoor"
+    ],
+    "thumbnail": [
+     "Close-up of the gravy being poured, smoke clearly visible.",
+     "One short text: Smoky at home.",
+     "Drop the full-plate wide shot; it looks small on a phone."
+    ],
+    "spoken_keywords_next_time": [
+     "restaurant style gravy",
+     "smoky dhungar",
+     "cashew paste"
+    ],
+    "end_screen_and_playlist": "Point the end screen to your garlic naan video and put both in a 'Restaurant style at home' playlist."
+   },
+   "flagged": []
+  }
+ },
+ "notes": [],
+ "kind": "analysis",
+ "sample": true
+}

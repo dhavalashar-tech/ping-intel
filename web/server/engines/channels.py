@@ -1,0 +1,268 @@
+"""PING Pitch and Channel Diagnosis: channel connections, data loading and the two PDF reports.
+
+The loading steps follow tools/pitch/app.py; the reports, prompts and storage are that tool's own modules.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+import threading
+
+import pandas as pd
+from google.auth.exceptions import RefreshError
+from googleapiclient.errors import HttpError
+from tools.pitch import advise, db, reach, recent, report, usp, voice
+from tools.pitch import google_oauth as go
+from tools.pitch import youtube_data as yd
+
+from .. import settings as S
+from ..jobs import ToolError
+from ..settings import env
+
+CHANNEL_ID = re.compile(r"^UC[\w-]{22}$")
+ready = False
+_pdf_lock = threading.Lock()        # report.py and matplotlib keep global state, so one PDF at a time
+
+
+def init() -> None:
+    global ready
+    if S.ENCRYPTION_KEY:
+        db.init(S.ENCRYPTION_KEY, str(S.DATA_DIR / "pitch.db"))
+        ready = True
+
+
+def need() -> None:
+    if not ready:
+        raise ToolError("Channel connections need TOKEN_ENCRYPTION_KEY on the server.")
+
+
+def creds(row: dict):
+    return go.make_credentials(db.decrypt(row["refresh_token_enc"]), S.GOOGLE_CLIENT_ID, S.GOOGLE_CLIENT_SECRET,
+                               row["granted_scopes"].split())
+
+
+def public(row: dict) -> dict:
+    out = {k: row.get(k) for k in ("channel_id", "owner_email", "added_by", "note", "status", "channel_title", "thumbnail", "connected_at")}
+    return {**out, "revenue": go.YTA_MONETARY in (row.get("granted_scopes") or "").split()}
+
+
+# ---------- connecting ----------
+def finish_connect(tok: dict, expected: str | None) -> list[dict]:
+    """After Google's consent screen. expected = the invited channel; None = whatever the person signed in with."""
+    granted = tok.get("scope", "").split()
+    refresh = tok.get("refresh_token")
+    if [s for s in go.REQUIRED_SCOPES if s not in granted] or not refresh:
+        if refresh:
+            go.revoke(refresh)
+        raise ToolError("Some permissions were not ticked. Try again and tick all the boxes on Google's screen.")
+    c = go.make_credentials(refresh, S.GOOGLE_CLIENT_ID, S.GOOGLE_CLIENT_SECRET, granted, tok.get("access_token"))
+    try:
+        found = yd.my_channels(c)
+    except HttpError:
+        raise ToolError("YouTube didn't return the channel. Please try again in a minute.")
+    use = [ch for ch in found if expected is None or ch["id"] == expected]
+    if not use:
+        go.revoke(refresh)          # never keep access to the wrong channel
+        names = ", ".join(ch["snippet"]["title"] for ch in found) or "an account with no YouTube channel"
+        raise ToolError(f"You signed in with {names}. Try again and pick the account that owns the channel"
+                        + (f" {expected}." if expected else "."))
+    return [{"id": ch["id"], "title": ch["snippet"]["title"], "granted": granted, "token": db.encrypt(refresh),
+             "thumb": ch["snippet"].get("thumbnails", {}).get("default", {}).get("url"),
+             "email": go.email_from_id_token(tok.get("id_token", "")) or ""} for ch in use]
+
+
+def save_connection(ch: dict, added_by: str = "") -> None:
+    if not db.get_channel(ch["id"]):
+        db.upsert_channel(ch["id"], ch["email"], added_by, "")
+    db.mark_connected(ch["id"], ch["title"], ch["thumb"], ch["granted"], ch["email"], ch["token"])
+
+
+def disconnect(row: dict) -> None:
+    if row.get("refresh_token_enc"):
+        go.revoke(db.decrypt(row["refresh_token_enc"]))
+    db.delete_channel(row["channel_id"])
+
+
+# ---------- data ----------
+def _loader(out: dict, notes: list):
+    def safe(key, fn, label=None):
+        try:
+            out[key] = fn()
+        except HttpError:
+            out[key] = pd.DataFrame()
+            if label:
+                notes.append(f"YouTube didn't return {label} for this period.")
+    return safe
+
+
+def load(c, row: dict, start: dt.date, end: dt.date, revenue: bool, notes: list) -> dict:
+    cid, s, e = row["channel_id"], start.isoformat(), end.isoformat()
+    out: dict = {"info": next((x for x in yd.my_channels(c) if x["id"] == cid), None)}
+    safe = _loader(out, notes)
+
+    def rep(metrics, **k):
+        return lambda: yd.run_report(c, s, e, metrics, **k)
+    vm = "views,estimatedMinutesWatched"
+    safe("totals", rep(vm + ",averageViewDuration,subscribersGained,subscribersLost,likes,comments,shares"), "the period totals")
+    safe("engaged", rep("views,engagedViews"))
+    safe("subs_split", rep(vm + ",averageViewDuration", dimensions="subscribedStatus"))
+    safe("daily", rep(vm + ",subscribersGained,subscribersLost", dimensions="day", sort="day"), "daily numbers")
+    safe("videos", rep(vm + ",averageViewDuration,likes,subscribersGained", dimensions="video", sort="-views", max_results=50), "top videos")
+    safe("formats", rep(vm, dimensions="creatorContentType", sort="-views"))
+    safe("traffic", rep(vm, dimensions="insightTrafficSourceType", sort="-views"), "traffic sources")
+    safe("geo", rep(vm, dimensions="country", sort="-views", max_results=25), "countries")
+    safe("demo", rep("viewerPercentage", dimensions="ageGroup,gender"), "age and gender")
+    safe("demo_in", rep("viewerPercentage", dimensions="ageGroup,gender", filters="country==IN"))
+    safe("cities", rep(vm + ",averageViewDuration", dimensions="city,country", sort="-views", max_results=25))
+    if revenue and go.YTA_MONETARY in (row["granted_scopes"] or "").split():
+        safe("revenue", rep("estimatedRevenue,estimatedAdRevenue,cpm,playbackBasedCpm,monetizedPlaybacks"), "revenue")
+        safe("revenue_daily", rep("estimatedRevenue", dimensions="day", sort="day"))
+    v = out["videos"]
+    if not v.empty:
+        det = yd.video_details(c, v["video"].tolist())
+        v.insert(1, "title", v["video"].map(lambda x: det.get(x, {}).get("title", x)))
+        v.insert(2, "format", v["video"].map(lambda x: yd.video_format(det.get(x))))
+        v.insert(3, "length", v["video"].map(lambda x: det.get(x, {}).get("seconds")))
+    return out
+
+
+def yearly(c) -> pd.DataFrame:
+    last = dt.date.today().replace(day=1) - dt.timedelta(days=1)
+    first = (last.replace(day=1) - dt.timedelta(days=330)).replace(day=1)
+    m = "views,estimatedMinutesWatched,subscribersGained"
+    try:
+        df = yd.run_report(c, first.isoformat(), last.replace(day=1).isoformat(), m, dimensions="month", sort="month")
+    except HttpError:
+        df = yd.run_report(c, first.isoformat(), last.isoformat(), m, dimensions="month", sort="month")
+    if not df.empty:
+        df["watch_hours"] = df["estimatedMinutesWatched"] / 60
+    return df
+
+
+def _voices(c, row, data, key, model) -> dict:
+    out, vids = {}, data["videos"]
+    if vids.empty:
+        return out
+    title = row.get("channel_title") or row["channel_id"]
+    for label, pick in (("Shorts", vids["format"] == "Short"), ("Long-form videos", vids["format"] != "Short")):
+        top = vids[pick].head(10)
+        if top.empty:
+            continue
+        cs, _ = voice.fetch_comments(c, row["channel_id"], top["video"].tolist(), dict(zip(top["video"], top["title"])),
+                                     allowed_ids=set(vids["video"]), api_key=env("YOUTUBE_API_KEY") or None)
+        if cs:
+            out[label] = voice.analyse(cs, f"{title} ({label} only)", key, model)
+    return out
+
+
+# ---------- the reports ----------
+def build(data: dict, start, end, mode: str, voices: dict, opts: dict) -> bytes:
+    sections = None if opts.get("revenue") else [x for x in report.SECTION_KEYS if x != "Revenue"] + ["Channel at a glance", "Summary", "Video strategy", "Audience Voice"]
+    with _pdf_lock:
+        return report.build_pdf(data, start, end, voice=voices or None, sections=sections, mode=mode,
+                                prepared_for=opts.get("brand", ""), contact_email=opts.get("contact", ""),
+                                booking_link=opts.get("booking", ""))
+
+
+def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: list) -> dict:
+    """What the page shows next to the PDF: the report's own summary, not a second calculation."""
+    info = data.get("info") or {}
+    sn, st = info.get("snippet", {}), info.get("statistics", {})
+    pitch = mode == "pitch"
+    tiles, points = report.safe_summary(data, start, end, voices or None, pitch)
+    diag = data.get("diag") or {}
+    daily = data.get("daily")
+    title = sn.get("title", "YouTube channel")
+    return {
+        "kind": mode, "title": f"{title} for {opts['brand']}" if pitch and opts.get("brand") else title,
+        "channel": {"title": title, "handle": sn.get("customUrl", ""), "thumbnail": sn.get("thumbnails", {}).get("default", {}).get("url", ""),
+                    "subscribers": int(st.get("subscriberCount", 0) or 0), "views": int(st.get("viewCount", 0) or 0)},
+        "start": start.isoformat(), "end": end.isoformat(), "tiles": tiles, "points": points, "brand": opts.get("brand", ""),
+        "brandfit": data.get("brandfit"), "usp": data.get("usp"), "summary": diag.get("summary"), "takeaways": diag.get("key_takeaways"),
+        "daily": [] if daily is None or daily.empty else [[str(d), int(v)] for d, v in zip(daily["day"], daily["views"])],
+        "notes": notes,
+    }
+
+
+def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
+    need()
+    if row["status"] != "connected":
+        raise ToolError("This channel isn't connected yet. Send the owner an invite link first.")
+
+    def run(say):
+        key, model, notes = env("ANTHROPIC_API_KEY"), S.ANTHROPIC_MODEL, []
+        c = creds(row)
+        cid = row["channel_id"]
+
+        def part(label, fn):
+            """Optional sections: if one fails, the report still comes out and says what's missing."""
+            try:
+                return fn()
+            except RefreshError:
+                raise
+            except Exception as e:
+                import logging
+                logging.getLogger("ping_intel").warning("%s skipped: %r", label, e)
+                notes.append(f"{label} isn't in this report: it couldn't be prepared this time.")
+        try:
+            say("Reading YouTube Analytics", .05)
+            data = load(c, row, start, end, bool(opts.get("revenue")), notes)
+            if data["totals"].empty:
+                raise ToolError("YouTube has no analytics for this channel in these dates. Try a longer period.")
+            say("Reading the last 12 months and lifetime bests", .2)
+            for k, label, fn in (("yearly", "The 12-month trend", lambda: yearly(c)),
+                                 ("lifetime", "Lifetime performance", lambda: usp.lifetime_data(c, cid, data["info"])),
+                                 ("recent", "The last 10 uploads", lambda: recent.performance(c, cid)),
+                                 ("reach", "Impressions and click-through rate", lambda: reach.fetch(c, start, end))):
+                v = part(label, fn)
+                if k == "reach":
+                    df, status = v or (None, "")
+                    if df is not None and not df.empty:
+                        data["reach"] = df
+                    elif status in ("started", "waiting"):
+                        notes.append("Impressions and click-through rate start appearing 1 to 2 days after a channel is first opened here.")
+                elif v is not None:
+                    data[k] = v
+            voices: dict = {}
+            if key:
+                say("Reading viewer comments (about a minute)", .35)
+                voices = part("Audience Voice", lambda: _voices(c, row, data, key, model)) or {}
+                if "lifetime" in data and not data["lifetime"]["top"].empty:
+                    say("Working out what makes this channel special", .5)
+                    u = part("The creator's USP", lambda: usp.analyse(row.get("channel_title") or cid, (data["info"] or {}).get("statistics", {}), data["lifetime"], key, model))
+                    if u:
+                        data["usp"] = u
+                if "recent" in data and not data["recent"].empty:
+                    say("Reading comments on the latest uploads", .62)
+                    r = part("Comment notes on the last 10 uploads", lambda: recent.decode(c, cid, row.get("channel_title") or cid, data["recent"], key, model, env("YOUTUBE_API_KEY") or None))
+                    if r:
+                        data["recent_decode"] = r
+                if mode == "diagnosis":
+                    say("Comparing what works with what is being uploaded", .75)
+                    lists = advise.build_lists((data.get("lifetime") or {}).get("top"), data["videos"], data.get("recent"), start, end)
+                    if advise.has_data(lists):
+                        data["strategy_lists"] = lists
+                        a = part("Video strategy advice", lambda: advise.analyse(lists, start, end, key, model))
+                        if a:
+                            data["advice"] = a
+                    say("Writing the summary and action points", .85)
+                    sm = part("The written summary", lambda: advise.summarise(report.report_facts(data, start, end), start, end, key, model))
+                    if sm:
+                        data["diag"] = {"summary": sm["summary"], "key_takeaways": sm["key_takeaways"]}
+                elif opts.get("brand"):
+                    say(f"Checking the fit for {opts['brand']}", .82)
+                    bf = part("The brand-fit check", lambda: advise.brand_fit(opts["brand"], opts.get("about", ""), report.report_facts(data, start, end), key, model))
+                    if bf:
+                        data["brandfit"] = bf
+            else:
+                notes.append("The Claude key is missing, so this report has the numbers but no written analysis.")
+            say("Making the PDF", .93)
+            pdf = build(data, start, end, mode, voices, opts)
+        except RefreshError:
+            db.set_status(cid, "revoked", "Owner removed access or it expired")
+            raise
+        out = screen(data, start, end, mode, voices, opts, notes)
+        clean = re.sub(r"[^A-Za-z0-9]+", "-", out["title"]).strip("-") or cid
+        label = "Brand-Pitch" if mode == "pitch" else "Diagnosis"
+        return out, pdf, f"{clean}-{label}-{end:%d%b%Y}.pdf"
+    return run

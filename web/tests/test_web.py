@@ -1,0 +1,301 @@
+"""Runs the whole suite without the internet: fake Google, YouTube and AI answers.   python -m pytest web/tests"""
+import base64
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+os.environ.update(PING_INTEL_NO_ENV_FILE="1", DATA_DIR=tempfile.mkdtemp(), BASE_URL="https://mcn.pingnetwork.in/intel", ADMIN_EMAILS="boss@pingnetwork.in",
+                  GOOGLE_CLIENT_ID="cid", GOOGLE_CLIENT_SECRET="sec", YOUTUBE_API_KEY="yk", ANTHROPIC_API_KEY="ak", GEMINI_API_KEY="", DEV_LOGIN="1")
+from cryptography.fernet import Fernet  # noqa: E402
+
+os.environ["TOKEN_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+import pandas as pd  # noqa: E402
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from web import make_samples as samples  # noqa: E402
+from web.server import auth, main, settings as S, store  # noqa: E402
+from web.server.engines import audience, channels, matcher, reupload  # noqa: E402
+
+H = {"x-ping-intel": "1"}
+CID = "UC" + "a" * 22
+U = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+U2 = "https://youtu.be/aaaaaaaaaaa"
+
+
+@pytest.fixture()
+def server():
+    with TestClient(main.app, base_url="https://mcn.pingnetwork.in") as c:
+        with store.db() as d:
+            for t in ("usage", "jobs", "sessions", "settings", "members", "cases"):
+                d.execute(f"DELETE FROM {t}")
+        yield c
+
+
+def signed_in(c, email="a@pingnetwork.in", hd="pingnetwork.in"):
+    store.save_user(email, "Test", "", hd)
+    c.cookies.clear()
+    c.cookies.set(auth.COOKIE, store.new_session(email), domain="mcn.pingnetwork.in", path="/")
+    return c
+
+
+def finish(c, r):
+    assert r.status_code == 200, r.text
+    for _ in range(400):
+        j = c.get(f"/intel/api/jobs/{r.json()['job']}").json()
+        if j["status"] in ("done", "failed"):
+            return j
+        time.sleep(.05)
+    raise AssertionError("job never finished")
+
+
+def idt(**k):
+    c = {"iss": "https://accounts.google.com", "aud": "cid", "exp": time.time() + 99, "email_verified": True, "email": "a@pingnetwork.in", "hd": "pingnetwork.in", **k}
+    return "x." + base64.urlsafe_b64encode(json.dumps(c).encode()).decode().rstrip("=") + ".y"
+
+
+# ---------- access ----------
+def test_nothing_private_without_signin(server):
+    assert server.get("/intel/").status_code == 200 and server.get("/").status_code == 200      # proxy may or may not strip /intel
+    assert server.get("/intel/samples/pitch.json").status_code == 200
+    for p in ("jobs", "channels", "admin", "matcher/experiments", "matcher/ideas?seed=x", "jobs/abc", "jobs/abc/pdf"):
+        assert server.get("/intel/api/" + p).status_code == 401, p
+    for p in ("audience/video", "reupload/scan", "matcher/analyse", "report", "channels/invite", "admin/test-keys"):
+        assert server.post("/intel/api/" + p, json={}, headers=H).status_code in (401, 422), p
+    assert server.post("/intel/api/audience/video", json={"url": U}, headers=H).status_code == 401
+    assert server.post("/intel/api/dev-login", headers=H).status_code == 404                    # never on a real address
+
+
+def test_other_sites_cannot_post(server):
+    assert signed_in(server).post("/intel/api/audience/video", json={"url": U}).status_code == 403
+
+
+def test_roles(server):
+    assert auth.role_of("boss@pingnetwork.in", "pingnetwork.in") == "admin"
+    assert auth.role_of("a@pingnetwork.in", "pingnetwork.in") == "team"
+    assert auth.role_of("boss@pingnetwork.in", "") is None          # not the real Workspace account
+    assert auth.role_of("x@gmail.com", "") is None
+    store.set_setting("access", {"mode": "team", "invited": ["x@gmail.com"]})
+    assert auth.role_of("x@gmail.com", "") == "creator"
+    store.set_setting("access", {"mode": "open", "invited": []})
+    assert auth.role_of("y@gmail.com", "") == "creator"
+
+
+def login(c, monkeypatch, **claims):
+    c.cookies.clear()
+    r = c.get("/intel/oauth/login", follow_redirects=False)
+    assert r.headers["location"].startswith("https://accounts.google.com/") and "youtube" not in r.headers["location"]
+    state = r.headers["location"].split("state=")[1].split("&")[0]
+    monkeypatch.setattr(auth.go, "exchange_code", lambda *a: {"id_token": idt(**claims)})
+    return state, c.get(f"/intel/oauth/callback?state={state}&code=x", follow_redirects=False)
+
+
+def test_google_signin(server, monkeypatch):
+    state, r = login(server, monkeypatch)
+    assert r.headers["location"] == "/intel/#home"
+    assert "Secure" in r.headers["set-cookie"] and "HttpOnly" in r.headers["set-cookie"] and "Path=/intel" in r.headers["set-cookie"]
+    assert server.get("/intel/api/me").json()["user"]["role"] == "team"
+    assert server.get(f"/intel/oauth/callback?state={state}&code=x", follow_redirects=False).headers["location"].endswith("#signin-expired")
+    assert login(server, monkeypatch, email="z@gmail.com", hd="")[1].headers["location"].endswith("#no-access")
+    assert login(server, monkeypatch, aud="someone-else")[1].headers["location"].endswith("#signin-failed")
+    state = store.new_state("another browser", "login", {})
+    assert server.get(f"/intel/oauth/callback?state={state}&code=x", follow_redirects=False).headers["location"].endswith("#signin-expired")
+
+
+# ---------- limits ----------
+def fake_run(monkeypatch, fail=False):
+    def fn(say):
+        if fail:
+            raise ValueError("No good")
+        return {"title": "T"}, None, ""
+    monkeypatch.setattr(audience, "video", lambda *a: fn)
+
+
+def test_limit_counts_and_failed_runs_are_free(server, monkeypatch):
+    c = signed_in(server)
+    store.set_setting("limits", {"team": {"audience": 2}})
+    fake_run(monkeypatch, fail=True)
+    for _ in range(3):
+        j = finish(c, c.post("/intel/api/audience/video", json={"url": U}, headers=H))
+        assert j["status"] == "failed" and j["error"] == "No good"
+    fake_run(monkeypatch)
+    for _ in range(2):
+        finish(c, c.post("/intel/api/audience/video", json={"url": U}, headers=H))
+    r = c.post("/intel/api/audience/video", json={"url": U}, headers=H)
+    assert r.status_code == 429 and "reset on the 1st" in r.json()["detail"]
+    jid = c.get("/intel/api/jobs").json()["jobs"][0]["id"]
+    assert c.delete(f"/intel/api/jobs/{jid}", headers=H).status_code == 200
+    assert c.get("/intel/api/me").json()["usage"]["audience"] == {"used": 2, "limit": 2}        # deleting doesn't give a run back
+    signed_in(c, "boss@pingnetwork.in")
+    assert c.get("/intel/api/me").json()["usage"]["audience"]["limit"] is None
+
+
+def test_reports_are_private(server, monkeypatch):
+    fake_run(monkeypatch)
+    c = signed_in(server)
+    j = finish(c, c.post("/intel/api/audience/video", json={"url": U}, headers=H))
+    signed_in(c, "b@pingnetwork.in")
+    assert c.get(f"/intel/api/jobs/{j['id']}").status_code == 404
+    assert c.delete(f"/intel/api/jobs/{j['id']}", headers=H).status_code == 404
+
+
+def test_restart_gives_the_run_back(server):
+    jid = store.start_job("a@pingnetwork.in", "pitch", "x", 5)
+    store.init()
+    assert store.get_job(jid)["status"] == "failed" and store.used("a@pingnetwork.in")["pitch"] == 0
+
+
+# ---------- the tools ----------
+def test_audience_video(server, monkeypatch):
+    d = json.loads((S.REPO / "tools/audience/sample/comments.json").read_text())
+    cs = [audience.youtube.Comment(**x) for x in d["comments"]]
+    rep = audience.analyze.FeedbackReport.model_validate_json((S.REPO / "tools/audience/sample/analysis.json").read_text())
+    monkeypatch.setattr(audience.youtube, "fetch_video_info", lambda *a: d["video"])
+    monkeypatch.setattr(audience.youtube, "fetch_comments", lambda *a, **k: cs)
+    monkeypatch.setattr(audience.analyze, "analyze_comments", lambda *a, **k: (rep, {f"c{i}": x for i, x in enumerate(cs, 1)}, {"model": "m", "input_tokens": 1, "output_tokens": 1}))
+    c = signed_in(server)
+    assert c.post("/intel/api/audience/video", json={"url": "https://example.com"}, headers=H).status_code == 400
+    j = finish(c, c.post("/intel/api/audience/video", json={"url": U}, headers=H))
+    assert j["status"] == "done" and j["has_pdf"] and j["title"] == d["video"]["title"]
+    assert c.get(f"/intel/api/jobs/{j['id']}/pdf").content[:4] == b"%PDF"
+
+
+def test_reupload_to_case(server, monkeypatch):
+    demo = json.loads((S.REPO / "tools/reupload/sample/demo_scan.json").read_text())
+    monkeypatch.setattr(reupload.pipeline, "scan", lambda *a, **k: (k["progress"](2, "Searching"), reupload.pipeline.ScanResult.from_dict(demo))[1])
+    c = signed_in(server)
+    j = finish(c, c.post("/intel/api/reupload/scan", json={"url": U, "first_date": "2026-10-10"}, headers=H))
+    assert j["status"] == "done", j["error"]
+    contact, mid = {"name": "Asha", "email": "a@b.co", "owns_rights": True}, demo["matches"][0]["video"]["id"]
+    assert c.post(f"/intel/api/jobs/{j['id']}/case", json=contact, headers=H).status_code == 400          # nothing confirmed yet
+    assert c.put(f"/intel/api/jobs/{j['id']}/review", json={"decisions": {mid: "yes"}, "opened": [mid]}, headers=H).status_code == 200
+    assert c.post(f"/intel/api/jobs/{j['id']}/case", json={**contact, "owns_rights": False}, headers=H).status_code == 422
+    r = c.post(f"/intel/api/jobs/{j['id']}/case", json=contact, headers=H).json()
+    assert r["emailed"] is False and mid in r["summary"]
+    assert "Copy" in c.get(f"/intel/api/jobs/{j['id']}/csv").text
+    assert c.get("/intel/api/admin").status_code == 403
+    signed_in(c, "boss@pingnetwork.in")
+    assert c.get("/intel/api/admin").json()["cases"][0]["id"] == r["id"]
+    assert mid in c.get(f"/intel/api/admin/cases/{r['id']}.csv").text
+
+
+def test_matcher_and_experiment(server, monkeypatch):
+    v = lambda i, ch: samples.vid(i, "Butter chicken " + ch, ch, 1000, 5, 10, "desc", ["a"])  # noqa: E731
+    monkeypatch.setattr(matcher.youtube, "get_videos", lambda ids, key: {i: v(i, "Ours" if i == "dQw4w9WgXcQ" else "Tandoor") for i in ids})
+    monkeypatch.setattr(matcher.youtube, "get_transcript", lambda i: "words here")
+    monkeypatch.setattr(matcher.comments, "fetch", lambda *a: [{"text": "how do you get it smoky?", "likes": 3}])
+    monkeypatch.setattr(matcher.feed, "observe", lambda *a, **k: {"runs_ok": 1, "errors": [], "videos": [{"video_id": "bbbbbbbbbbb", "title": "n", "channel": "N", "best_position": 1, "seen": 1}]})
+    monkeypatch.setattr(matcher.ai, "recommend", lambda *a, **k: {"titles": [{"title": "Like Tandoor", "why": "x"}], "priority": ["a"]})
+    c = signed_in(server)
+    assert c.post("/intel/api/matcher/analyse", json={"ours": U, "target": U}, headers=H).status_code == 400
+    j = finish(c, c.post("/intel/api/matcher/analyse", json={"ours": U, "target": U2}, headers=H))
+    assert j["status"] == "done", j["error"]
+    assert j["result"]["recs"]["Claude"]["flagged"] == ["Tandoor"]
+    assert c.post("/intel/api/matcher/experiments", json={"job": j["id"], "change_date": "2026-12-01", "summary": "New title"}, headers=H).status_code == 200
+    e = c.get("/intel/api/matcher/experiments").json()["experiments"][0]
+    for label, n in (("before", 10), ("after", 40)):
+        r = c.post(f"/intel/api/matcher/experiments/{e['id']}/csv", data={"label": label}, files={"file": ("x.csv", f"Traffic source,Views\nYT_RELATED.aaaaaaaaaaa,{n}\n".encode())}, headers=H)
+        assert r.json() == {"rows": 1}, r.text
+    assert c.get("/intel/api/matcher/experiments").json()["experiments"][0]["result"]["suggested_views_change_%"] == 300.0
+    signed_in(c, "x@gmail.com", "")
+    store.set_setting("access", {"mode": "open"})
+    assert c.get("/intel/api/matcher/experiments").json()["experiments"] == []                 # creators don't see the team's
+
+
+def test_ranks(server, monkeypatch):
+    monkeypatch.setattr(matcher.search, "resolve_channel", lambda *a: {"id": CID, "title": "IFN"})
+    monkeypatch.setattr(matcher.search, "search_page_results", lambda kw, gl: [{"position": 1, "title": "t", "channel": "IFN", "channel_id": CID, "video_id": "v"}])
+    j = finish(signed_in(server), server.post("/intel/api/matcher/ranks", json={"channel": "@ifn", "keywords": ["dal"]}, headers=H))
+    assert j["status"] == "done" and j["result"]["rows"][0]["our_best_position"] == 1
+
+
+AI = {"summary": "s", "sentiment": {"positive": 60, "neutral": 30, "negative": 10}, "themes": [], "questions": [], "content_requests": [], "complaints": [], "brand_signals": [],
+      "brand_categories": [], "unanswered_highlights": [], "usp": "Line", "verdict": "Partial fit", "headline": "Maybe", "working": ["w"], "fixing": ["f"], "next_actions": [{"text": "n"}],
+      "Shorts": {"analysis": "a", "actions": ["b"]}, "Long-form": {"analysis": "a", "actions": ["b"]}, "overall_actions": ["c"], "videos": [], "takeaways": ["t"], "brand_takeaways": ["t"]}
+
+
+def connect(monkeypatch, c, cid=CID, got=CID, scopes=None):
+    """The real invite flow: team member makes a link, owner approves on (fake) Google."""
+    r = c.post("/intel/api/channels/invite", json={"channel_id": cid, "owner_email": "owner@x.com"}, headers=H)
+    token = r.json()["link"].rsplit("/", 1)[1]
+    assert r.json()["link"].startswith("https://mcn.pingnetwork.in/intel/connect/")
+    c.cookies.clear()                                                                          # the owner has no Ping login
+    assert c.get(f"/intel/connect/{token}").status_code == 200 and c.get(f"/intel/api/invite/{token}").json()["channel_id"] == cid
+    url = c.post(f"/intel/api/invite/{token}", headers=H).json()["url"]
+    monkeypatch.setattr(auth.go, "exchange_code", lambda *a: {"scope": " ".join(scopes or auth.go.scopes_for(False)), "refresh_token": "rt", "access_token": "at", "id_token": idt(email="owner@x.com")})
+    monkeypatch.setattr(channels.yd, "my_channels", lambda cr: [{"id": got, "snippet": {"title": "Demo", "thumbnails": {}}, "statistics": {"subscriberCount": "10"}}])
+    revoked = []
+    monkeypatch.setattr(auth.go, "revoke", revoked.append)
+    return token, c.get(f"/intel/oauth/callback?state={url.split('state=')[1].split('&')[0]}&code=x", follow_redirects=False), revoked
+
+
+def test_wrong_channel_is_refused_and_revoked(server, monkeypatch):
+    other = "UC" + "z" * 22
+    _, r, revoked = connect(monkeypatch, signed_in(server), cid=other, got=CID)
+    assert r.status_code == 400 and revoked == ["rt"] and channels.db.get_channel(other)["status"] == "pending"
+    _, r, revoked = connect(monkeypatch, signed_in(server), cid=other, got=other, scopes=["openid"])
+    assert r.status_code == 400 and revoked == ["rt"]
+
+
+def test_connect_then_pitch_and_diagnosis(server, monkeypatch):
+    token, r, _ = connect(monkeypatch, signed_in(server))
+    assert r.headers["location"].endswith("#connected"), r.text
+    assert server.get(f"/intel/api/invite/{token}").status_code == 404                         # single use
+    row = channels.db.get_channel(CID)
+    assert row["status"] == "connected" and row["refresh_token_enc"] != "rt" and channels.db.decrypt(row["refresh_token_enc"]) == "rt"
+    d = samples.channel_data()
+
+    def rep(cr, s, e, metrics, dimensions=None, filters=None, **k):
+        if metrics == "views,engagedViews":
+            return d["engaged"]
+        key = {None: "totals", "subscribedStatus": "subs_split", "day": "daily", "video": "videos", "creatorContentType": "formats", "insightTrafficSourceType": "traffic",
+               "country": "geo", "ageGroup,gender": "demo", "city,country": "cities", "month": "yearly"}[dimensions]
+        return d[key].drop(columns=[x for x in ("title", "format", "length", "watch_hours") if key in ("videos", "yearly") and x in d[key]]).copy()
+    monkeypatch.setattr(channels.yd, "run_report", rep)
+    monkeypatch.setattr(channels.yd, "video_details", lambda cr, ids: {v: {"title": "Video " + v, "seconds": 30 if i % 2 else 600, "live": False, "published": "2026-11-10"} for i, v in enumerate(ids)})
+    monkeypatch.setattr(channels.usp, "lifetime_data", lambda *a: d["lifetime"])
+    monkeypatch.setattr(channels.recent, "performance", lambda *a: d["recent"])
+    monkeypatch.setattr(channels.reach, "fetch", lambda *a: (pd.DataFrame([{"video": "v", "title": "t", "impressions": 1000, "ctr": 5.0}]), "ok"))
+    cm = [{"video": "smplrec0000", "video_title": "t", "text": "nice", "likes": 2, "owner_replied": False, "author": "x"}]
+    monkeypatch.setattr(channels.voice, "fetch_comments", lambda *a, **k: (cm, {}))
+    monkeypatch.setattr(channels.voice, "call_claude", lambda *a, **k: json.dumps(AI))
+    c = signed_in(server)
+    body = {"channel_id": CID, "mode": "pitch", "start": "2026-11-01", "end": "2026-11-28", "brand": "Demo Cookware"}
+    j = finish(c, c.post("/intel/api/report", json=body, headers=H))
+    assert j["status"] == "done", j["error"]
+    assert j["result"]["notes"] == [] and j["result"]["brandfit"]["verdict"] == "Partial fit" and j["result"]["tiles"]
+    assert c.get(f"/intel/api/jobs/{j['id']}/pdf").content[:4] == b"%PDF"
+    j = finish(c, c.post("/intel/api/report", json={**body, "mode": "diagnosis"}, headers=H))
+    assert j["status"] == "done" and j["result"]["takeaways"]["working"] == ["w"] and j["result"]["notes"] == [], (j["error"], j["result"])
+
+    # AI down: numbers still come out, and the report says what is missing
+    monkeypatch.setattr(channels.voice, "call_claude", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("busy")))
+    j = finish(c, c.post("/intel/api/report", json={**body, "mode": "diagnosis"}, headers=H))
+    assert j["status"] == "done" and any("written summary" in n for n in j["result"]["notes"])
+
+    # owner removes access
+    from google.auth.exceptions import RefreshError
+    monkeypatch.setattr(channels.yd, "my_channels", lambda cr: (_ for _ in ()).throw(RefreshError("gone")))
+    j = finish(c, c.post("/intel/api/report", json=body, headers=H))
+    assert j["status"] == "failed" and "removed" in j["error"] and channels.db.get_channel(CID)["status"] == "revoked"
+
+    # a creator can't see or use the team's channel
+    store.set_setting("access", {"mode": "open"})
+    signed_in(c, "x@gmail.com", "")
+    assert c.get("/intel/api/channels").json()["channels"] == []
+    assert c.post("/intel/api/report", json=body, headers=H).status_code == 404
+    assert c.post("/intel/api/channels/invite", json={"channel_id": CID, "owner_email": "o@x.com"}, headers=H).status_code == 403
+    assert c.delete(f"/intel/api/channels/{CID}", headers=H).status_code == 404
+
+
+def test_admin_saves(server):
+    c = signed_in(server, "boss@pingnetwork.in")
+    lim = {r: {t: 7 for t in S.TOOLS} for r in ("team", "creator")}
+    assert c.put("/intel/api/admin", json={"limits": lim, "mode": "team", "invited": ["New@X.com ", ""]}, headers=H).status_code == 200
+    d = c.get("/intel/api/admin").json()
+    assert d["limits"] == lim and d["access"]["invited"] == ["new@x.com"]
+    blob = json.dumps(d)
+    assert "yk" not in blob.split('"keys"')[0] and not any(v in blob for v in (os.environ["TOKEN_ENCRYPTION_KEY"],))

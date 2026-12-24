@@ -7,3 +7,8 @@ __pycache__/
 *.sqlite*
 .pytest_cache/
 .venv/
+
+web/.env
+web/data/
+web/preview/
+__pycache__/

@@ -1,0 +1,559 @@
+"""PING Intel web app: API, sign-in and the website itself.   uvicorn web.server.main:app"""
+from __future__ import annotations
+
+import json
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+from datetime import date, timedelta
+from typing import Literal
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import auth, settings as S, store
+from .auth import admin_user, current_user, staff
+from .engines import audience, channels, matcher, reupload
+from .jobs import ToolError, submit
+from tools.pitch import db as pitch_db
+
+REGION = Literal["IN", "AE", "US", "GB"]
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    store.init()
+    channels.init()
+    stop = threading.Event()
+
+    def janitor():
+        while not stop.wait(6 * 3600):
+            store.cleanup()
+    threading.Thread(target=janitor, daemon=True).start()
+    yield
+    stop.set()
+
+
+app = FastAPI(title="PING Intel", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+STATIC = S.WEB / "static"
+
+CSP = ("default-src 'self'; img-src 'self' data: https://i.ytimg.com https://*.ggpht.com https://*.googleusercontent.com; "
+       "style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'self'; "
+       "form-action 'self'; base-uri 'self'; object-src 'none'")
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    # Works whether or not the proxy in front removes "/intel" from the address.
+    if S.ROOT and (request.scope["path"] == S.ROOT or request.scope["path"].startswith(S.ROOT + "/")):
+        request.scope["path"] = request.scope["path"][len(S.ROOT):] or "/"
+    # Another website can't make a visitor's browser send this header, so it can't act in their name.
+    if request.method not in ("GET", "HEAD") and request.headers.get("x-ping-intel") != "1":
+        return JSONResponse({"detail": "Request refused."}, 403)
+    r = await call_next(request)
+    r.headers["Content-Security-Policy"] = CSP
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    r.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if S.SECURE:
+        r.headers["Strict-Transport-Security"] = "max-age=31536000"
+    if request.scope["path"].startswith(("/api", "/oauth", "/connect")):
+        r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@app.exception_handler(ToolError)
+async def tool_error(_, e: ToolError):
+    return JSONResponse({"detail": str(e)}, 400)
+
+
+@app.exception_handler(ValueError)
+async def value_error(_, e: ValueError):
+    return JSONResponse({"detail": "Check the link: it doesn't look like a YouTube video."
+                         if "video id" in str(e) else "Something in the form isn't right. Check it and try again."}, 400)
+
+
+def cookie(r: Response, name: str, value: str, age: int) -> None:
+    r.set_cookie(name, value, max_age=age, httponly=True, secure=S.SECURE, samesite="lax", path=S.ROOT or "/")
+
+
+# ---------- sign-in ----------
+def go_google(request: Request, kind: str, data: dict, url) -> str:
+    browser = request.cookies.get(auth.BROWSER) or secrets.token_urlsafe(24)
+    request.state.browser = browser
+    return url(store.new_state(browser, kind, data))
+
+
+@app.get("/oauth/login")
+def login(request: Request):
+    auth.need_google()
+    r = RedirectResponse(go_google(request, "login", {}, auth.login_url), 303)
+    cookie(r, auth.BROWSER, request.state.browser, 3600)
+    return r
+
+
+def message(code: str) -> RedirectResponse:
+    return RedirectResponse(f"{S.ROOT}/{code}", 303)
+
+
+@app.get("/oauth/callback")
+def callback(request: Request, state: str = "", code: str = "", error: str = ""):
+    st = store.take_state(state, request.cookies.get(auth.BROWSER, ""))
+    if not st:
+        return message("#signin-expired")
+    kind, data = st
+    if error or not code:
+        return message("#signin-cancelled")
+    try:
+        tok = auth.exchange(code)
+        if kind == "login":
+            who = auth.identity(tok.get("id_token", ""))
+            if not auth.role_of(who["email"], who["hd"]):
+                return message("#no-access")
+            store.save_user(**who)
+            r = message("#home")
+            cookie(r, auth.COOKIE, store.new_session(who["email"]), store.SESSION_DAYS * 86400)
+            return r
+        if kind == "invite":
+            inv = pitch_db.get_invite(data["token"])
+            if not pitch_db.invite_usable(inv):
+                return message("#invite-used")
+            for ch in channels.finish_connect(tok, inv["channel_id"]):
+                channels.save_connection(ch)
+            pitch_db.use_invite(data["token"])
+            return message("#connected")
+        me = current_user(request)                      # kind == "self": a signed-in creator's own channel
+        for ch in channels.finish_connect(tok, None):
+            channels.save_connection(ch, "Self sign-up")
+            store.add_member(ch["id"], me["email"])
+        return message("#pitch")
+    except ToolError as e:
+        return HTMLResponse(page(notice=str(e)), 400)
+    except (RuntimeError, ValueError):
+        return message("#signin-failed")
+
+
+@app.post("/api/logout")
+def logout(request: Request):
+    store.end_session(request.cookies.get(auth.COOKIE, ""))
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(auth.COOKIE, path=S.ROOT or "/")
+    return r
+
+
+@app.post("/api/dev-login")
+def dev_login():
+    if not S.DEV_LOGIN:
+        raise HTTPException(404)
+    email = f"developer@{S.TEAM_DOMAIN}"
+    S.ADMIN_EMAILS.add(email)
+    store.save_user(email, "Developer", "", S.TEAM_DOMAIN)
+    r = JSONResponse({"ok": True})
+    cookie(r, auth.COOKIE, store.new_session(email), 86400)
+    return r
+
+
+def limit_for(u: dict, tool: str) -> int | None:
+    return None if u["role"] == "admin" else store.limits()[u["role"]][tool]
+
+
+@app.get("/api/me")
+def me(request: Request):
+    base = {"tools": S.TOOLS, "google": bool(S.GOOGLE_CLIENT_ID and S.GOOGLE_CLIENT_SECRET), "dev": S.DEV_LOGIN}
+    try:
+        u = current_user(request)
+    except HTTPException:
+        return {**base, "user": None}
+    used = store.used(u["email"])
+    return {**base, "user": {k: u[k] for k in ("email", "name", "picture", "role")},
+            "usage": {t: {"used": used[t], "limit": limit_for(u, t)} for t in S.TOOLS}}
+
+
+# ---------- running a tool ----------
+def run(u: dict, tool: str, title: str, fn) -> dict:
+    if store.running(u["email"]) >= 3:
+        raise HTTPException(429, "You already have three runs in progress. Wait for one to finish.")
+    try:
+        return {"job": submit(u, tool, title, limit_for(u, tool), fn)}
+    except store.LimitReached:
+        raise HTTPException(429, f"You've used all your {S.TOOLS[tool]} runs for this month. They reset on the 1st. "
+                                 "Need more? Write to partner.support@pingnetwork.in.")
+
+
+def allowed_channel(u: dict, cid: str) -> dict:
+    channels.need()
+    row = pitch_db.get_channel(cid)
+    if not row or not (staff(u) or cid in store.member_channels(u["email"])):
+        raise HTTPException(404, "That channel wasn't found.")
+    return row
+
+
+class VideoNotes(BaseModel):
+    url: str = Field(max_length=300)
+    max_comments: int = Field(500, ge=50, le=2000)
+    language: str = Field("English", max_length=30, pattern=r"^[A-Za-z ]+$")
+
+
+@app.post("/api/audience/video")
+def audience_video(b: VideoNotes, u=Depends(current_user)):
+    return run(u, "audience", b.url, audience.video(b.url, b.max_comments, b.language))
+
+
+class ChannelNotes(BaseModel):
+    channel_id: str
+    language: str = Field("English", max_length=30, pattern=r"^[A-Za-z ]+$")
+
+
+@app.post("/api/audience/channel")
+def audience_channel(b: ChannelNotes, u=Depends(current_user)):
+    row = allowed_channel(u, b.channel_id)
+    if row["status"] != "connected":
+        raise ToolError("This channel isn't connected yet.")
+    return run(u, "audience", row["channel_title"], audience.channel(channels.creds(row), b.language))
+
+
+class Scan(BaseModel):
+    url: str = Field(max_length=300)
+    first_platform: Literal["YouTube", "Instagram", "Facebook", "TikTok", "My website", "Other"] = "YouTube"
+    first_date: date | None = None
+    skip: str = Field("", max_length=500)
+    languages: str = Field("Hindi and English", max_length=80)
+    transcript: str = Field("", max_length=400_000)
+
+
+@app.post("/api/reupload/scan")
+def reupload_scan(b: Scan, u=Depends(current_user)):
+    fn = reupload.scan(b.url, b.first_platform, b.first_date.isoformat() if b.first_date else "",
+                       [x.strip() for x in b.skip.split(",") if x.strip()], b.languages, b.transcript)
+    return run(u, "reupload", b.url, fn)
+
+
+class Match(BaseModel):
+    ours: str = Field(max_length=300)
+    target: str = Field(max_length=300)
+    niche: str = Field("", max_length=120)
+    region: REGION = "IN"
+    runs: int = Field(3, ge=1, le=5)
+
+
+@app.post("/api/matcher/analyse")
+def matcher_analyse(b: Match, u=Depends(current_user)):
+    return run(u, "matcher", b.ours, matcher.analyse(b.ours, b.target, b.niche, b.region, b.runs))
+
+
+class Ranks(BaseModel):
+    channel: str = Field(min_length=2, max_length=100)
+    keywords: list[str] = Field(min_length=1, max_length=30)
+    region: REGION = "IN"
+
+
+@app.post("/api/matcher/ranks")
+def matcher_ranks(b: Ranks, u=Depends(current_user)):
+    kws = [k.strip()[:100] for k in b.keywords if k.strip()]
+    if not kws:
+        raise ToolError("Add at least one keyword.")
+    return run(u, "matcher", f"Search rank: {b.channel}", matcher.ranks(b.channel, kws, b.region))
+
+
+_recent: dict[str, deque] = defaultdict(deque)
+
+
+@app.get("/api/matcher/ideas")
+def matcher_ideas(seed: str, region: REGION = "IN", u=Depends(current_user)):
+    q, now = _recent[u["email"]], time.time()
+    while q and now - q[0] > 60:
+        q.popleft()
+    if len(q) >= 10:
+        raise HTTPException(429, "That's a lot of searches in a minute. Wait a moment and try again.")
+    q.append(now)
+    return {"ideas": matcher.ideas(seed.strip()[:100], region) if seed.strip() else []}
+
+
+def owner_of(u: dict) -> str | None:
+    return None if staff(u) else u["email"]
+
+
+class Experiment(BaseModel):
+    job: str
+    change_date: date
+    summary: str = Field(min_length=3, max_length=1000)
+
+
+@app.get("/api/matcher/experiments")
+def experiments(u=Depends(current_user)):
+    return {"experiments": matcher.experiments(owner_of(u))}
+
+
+@app.post("/api/matcher/experiments")
+def experiment_add(b: Experiment, u=Depends(current_user)):
+    j = own_job(b.job, u)
+    res = json.loads(j["result"] or "{}")
+    if res.get("kind") != "analysis":
+        raise ToolError("Open a finished analysis first.")
+    return {"id": matcher.add_experiment(res, b.change_date, b.summary, u["email"])}
+
+
+@app.post("/api/matcher/experiments/{eid}/csv")
+def experiment_csv(eid: int, label: Literal["before", "after"] = Form(), file: UploadFile = File(), u=Depends(current_user)):
+    data = file.file.read(2_000_001)
+    if len(data) > 2_000_000:
+        raise ToolError("That file is too big. A Studio export is usually under 1 MB.")
+    return {"rows": matcher.upload(eid, label, data, owner_of(u))}
+
+
+class ReportIn(BaseModel):
+    channel_id: str
+    mode: Literal["pitch", "diagnosis"]
+    start: date
+    end: date
+    brand: str = Field("", max_length=80)
+    about: str = Field("", max_length=300)
+    contact: str = Field("", max_length=120)
+    booking: str = Field("", max_length=200)
+    revenue: bool = False
+
+
+@app.post("/api/report")
+def report(b: ReportIn, u=Depends(current_user)):
+    row = allowed_channel(u, b.channel_id)
+    if not (b.start < b.end <= date.today()) or (b.end - b.start) > timedelta(days=1100):
+        raise ToolError("Pick a start date before the end date, up to three years apart.")
+    opts = b.model_dump(include={"brand", "about", "contact", "booking", "revenue"})
+    return run(u, b.mode, row["channel_title"] or b.channel_id, channels.make(row, b.mode, b.start, b.end, opts))
+
+
+# ---------- channels ----------
+@app.get("/api/channels")
+def channel_list(u=Depends(current_user)):
+    if not channels.ready:
+        return {"channels": [], "ready": False}
+    mine = store.member_channels(u["email"])
+    return {"ready": True, "channels": [channels.public(r) for r in pitch_db.list_channels() if staff(u) or r["channel_id"] in mine]}
+
+
+class Invite(BaseModel):
+    channel_id: str
+    owner_email: str = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=200)
+    note: str = Field("", max_length=200)
+    revenue: bool = False
+
+
+@app.post("/api/channels/invite")
+def channel_invite(b: Invite, u=Depends(current_user)):
+    if not staff(u):
+        raise HTTPException(403, "Only the Ping team can invite channels.")
+    channels.need()
+    auth.need_google()
+    cid = b.channel_id.strip()
+    if not channels.CHANNEL_ID.match(cid):
+        raise ToolError("A channel ID starts with UC and has 24 characters. Find it in YouTube Studio, Settings, Channel, Advanced settings.")
+    old = pitch_db.get_channel(cid)
+    if old and old["status"] == "connected":
+        raise ToolError("This channel is already connected.")
+    pitch_db.upsert_channel(cid, b.owner_email, u["email"], b.note)
+    return {"link": f"{S.BASE_URL}/connect/{pitch_db.create_invite(cid, b.revenue)}"}
+
+
+@app.post("/api/channels/connect")
+def channel_connect(request: Request, u=Depends(current_user)):
+    """A signed-in person connects their own channel."""
+    channels.need()
+    auth.need_google()
+    r = JSONResponse({"url": go_google(request, "self", {}, lambda s: auth.connect_url(s, False, u["email"]))})
+    cookie(r, auth.BROWSER, request.state.browser, 3600)
+    return r
+
+
+@app.delete("/api/channels/{cid}")
+def channel_delete(cid: str, u=Depends(current_user)):
+    row = allowed_channel(u, cid)
+    if u["role"] == "team" and row["added_by"] != u["email"] and cid not in store.member_channels(u["email"]):
+        raise HTTPException(403, "Only an admin or the person who added this channel can remove it.")
+    channels.disconnect(row)
+    store.forget_channel(cid)
+    return {"ok": True}
+
+
+def usable_invite(token: str) -> dict:
+    inv = pitch_db.get_invite(token) if channels.ready else None
+    if not pitch_db.invite_usable(inv):
+        raise HTTPException(404, "This link has expired or was already used. Ask your Ping Network contact for a new one.")
+    return inv
+
+
+@app.get("/api/invite/{token}")
+def invite_info(token: str):
+    inv = usable_invite(token)
+    return {"channel_id": inv["channel_id"], "revenue": bool(inv["include_revenue"])}
+
+
+@app.post("/api/invite/{token}")
+def invite_start(token: str, request: Request):
+    inv = usable_invite(token)
+    auth.need_google()
+    row = pitch_db.get_channel(inv["channel_id"]) or {}
+    r = JSONResponse({"url": go_google(request, "invite", {"token": token},
+                                       lambda s: auth.connect_url(s, bool(inv["include_revenue"]), row.get("owner_email")))})
+    cookie(r, auth.BROWSER, request.state.browser, 3600)
+    return r
+
+
+# ---------- results ----------
+def own_job(jid: str, u: dict) -> dict:
+    j = store.get_job(jid)
+    if not j or j["email"] != u["email"]:
+        raise HTTPException(404, "That report wasn't found. Reports are kept for "
+                                 f"{S.RETENTION_DAYS} days.")
+    return j
+
+
+@app.get("/api/jobs")
+def jobs(tool: str | None = None, u=Depends(current_user)):
+    return {"jobs": store.list_jobs(u["email"], tool), "days": S.RETENTION_DAYS}
+
+
+@app.get("/api/jobs/{jid}")
+def job(jid: str, u=Depends(current_user)):
+    j = own_job(jid, u)
+    return {**{k: j[k] for k in ("id", "tool", "title", "status", "step", "progress", "error", "created")}, "has_pdf": j["pdf"] is not None,
+            "result": json.loads(j["result"]) if j["result"] else None, "review": json.loads(j["review"]) if j["review"] else None}
+
+
+@app.delete("/api/jobs/{jid}")
+def job_delete(jid: str, u=Depends(current_user)):
+    if own_job(jid, u)["status"] in ("queued", "running"):
+        raise ToolError("Wait for this run to finish before deleting it.")
+    store.delete_job(jid)
+    return {"ok": True}
+
+
+def download(data, name: str, kind: str) -> Response:
+    return Response(data, media_type=kind, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/jobs/{jid}/pdf")
+def job_pdf(jid: str, u=Depends(current_user)):
+    j = own_job(jid, u)
+    if not j["pdf"]:
+        raise HTTPException(404, "This report has no PDF.")
+    return download(j["pdf"], j["pdf_name"].encode("ascii", "ignore").decode(), "application/pdf")
+
+
+class Review(BaseModel):
+    decisions: dict[str, Literal["yes", "no"]] = Field(max_length=200)
+    opened: list[str] = Field(max_length=200)
+
+
+def scan_job(jid: str, u: dict) -> tuple[dict, dict, dict]:
+    j = own_job(jid, u)
+    if j["tool"] != "reupload" or not j["result"]:
+        raise ToolError("Open a finished scan first.")
+    return j, json.loads(j["result"]), json.loads(j["review"] or "{}")
+
+
+@app.put("/api/jobs/{jid}/review")
+def job_review(jid: str, b: Review, u=Depends(current_user)):
+    scan_job(jid, u)
+    store.save_review(jid, b.model_dump())
+    return {"ok": True}
+
+
+@app.get("/api/jobs/{jid}/csv")
+def job_csv(jid: str, u=Depends(current_user)):
+    _, res, review = scan_job(jid, u)
+    return download(reupload.results_csv(res, review).encode("utf-8-sig"), "reupload-matches.csv", "text/csv")
+
+
+class Case(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    email: str = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=200)
+    phone: str = Field("", max_length=40)
+    channel: str = Field("", max_length=120)
+    note: str = Field("", max_length=2000)
+    owns_rights: Literal[True]
+
+
+@app.post("/api/jobs/{jid}/case")
+def job_case(jid: str, b: Case, u=Depends(current_user)):
+    return reupload.make_case(*scan_job(jid, u), b.model_dump())
+
+
+# ---------- admin ----------
+@app.get("/api/admin")
+def admin(u=Depends(admin_user)):
+    return {"keys": S.key_status(), "limits": store.limits(), "access": store.access(), "people": [
+        {**p, "role": auth.role_of(p["email"], p["hd"])} for p in store.usage_table()],
+        "cases": store.list_cases(), "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
+
+
+@app.post("/api/admin/test-keys")
+def test_keys(u=Depends(admin_user)):
+    """One tiny real call per key, so 'set' and 'working' aren't confused."""
+    import anthropic
+    import requests
+    out = {}
+    if S.env("YOUTUBE_API_KEY"):
+        try:
+            r = requests.get("https://www.googleapis.com/youtube/v3/i18nLanguages",
+                             params={"part": "snippet", "key": S.env("YOUTUBE_API_KEY")}, timeout=15)
+            out["youtube"] = "Working" if r.ok else f"Refused by Google ({r.status_code})"
+        except requests.RequestException:
+            out["youtube"] = "Couldn't reach Google"
+    if S.env("ANTHROPIC_API_KEY"):
+        try:
+            anthropic.Anthropic(max_retries=0, timeout=15).models.list(limit=1)
+            out["anthropic"] = "Working"
+        except anthropic.AuthenticationError:
+            out["anthropic"] = "Key not accepted"
+        except anthropic.APIError:
+            out["anthropic"] = "Couldn't reach Claude"
+    return out
+
+
+Limits = dict[Literal["audience", "reupload", "matcher", "pitch", "diagnosis"], int]
+
+
+class AdminIn(BaseModel):
+    limits: dict[Literal["team", "creator"], Limits]
+    mode: Literal["team", "open"]
+    invited: list[str] = Field(max_length=1000)
+
+
+@app.put("/api/admin")
+def admin_save(b: AdminIn, u=Depends(admin_user)):
+    if any(n < 0 or n > 100000 for r in b.limits.values() for n in r.values()):
+        raise ToolError("Limits must be 0 or more.")
+    store.set_setting("limits", b.limits)
+    store.set_setting("access", {"mode": b.mode, "invited": sorted({e.strip().lower() for e in b.invited if "@" in e})})
+    return {"ok": True}
+
+
+@app.get("/api/admin/cases/{cid}.csv")
+def admin_case(cid: str, u=Depends(admin_user)):
+    c = store.get_case(cid)
+    if not c:
+        raise HTTPException(404, "Case not found.")
+    return download(c["csv"].encode("utf-8-sig"), f"{c['id']}.csv", "text/csv")
+
+
+# ---------- the website ----------
+def page(notice: str = "") -> str:
+    from html import escape
+    return (STATIC / "index.html").read_text(encoding="utf-8").replace("{{ROOT}}", escape(S.ROOT)).replace("{{NOTICE}}", escape(notice, quote=True))
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/connect/{token}", response_class=HTMLResponse)
+def index(token: str = ""):
+    return page()
+
+
+app.mount("/", StaticFiles(directory=STATIC), name="static")
