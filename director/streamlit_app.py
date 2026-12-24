@@ -64,7 +64,8 @@ def start(origin: str):
         "GOOGLE_CLIENT_SECRET": secret("pitch", "google", "client_secret") or secret("auth", "client_secret"),
         # Storage here is wiped on restart anyway, so a fresh key each time loses nothing.
         "TOKEN_ENCRYPTION_KEY": secret("pitch", "TOKEN_ENCRYPTION_KEY") or Fernet.generate_key().decode(),
-        "YT_TRANSCRIPT_IO_TOKEN": secret("reupload", "YT_TRANSCRIPT_IO_TOKEN")})
+        "YT_TRANSCRIPT_IO_TOKEN": secret("reupload", "YT_TRANSCRIPT_IO_TOKEN"),
+        "DRIVE_COPY_URL": secret("DRIVE_COPY_URL"), "DRIVE_COPY_KEY": secret("DRIVE_COPY_KEY")})
     from web.server import main, store
     from web.server.engines import channels
     store.init()

@@ -489,3 +489,50 @@ def test_month_words(monkeypatch):
         def now(cls, tz=None): return cls(2026, 12, 31, 23, tzinfo=tz)
     monkeypatch.setattr(store, "datetime", D)
     assert store.month_words() == {"month": "December", "resets": "1 January"}
+
+
+def test_copies_go_to_drive(server, monkeypatch):
+    from web.server import drive
+    calls, bad = [], []
+
+    class R:
+        def __init__(self, d): self.d = d
+        def json(self):
+            if self.d is None: raise ValueError
+            return self.d
+
+    def post(url, json, timeout):
+        calls.append(json)
+        if bad: return R(bad[0])
+        return R({"ok": True, "url": "https://drive.google.com/f", "folder": "https://drive.google.com/top"})
+    monkeypatch.setattr(drive.requests, "post", post)
+    monkeypatch.setattr(drive.time, "sleep", lambda s: None)
+    monkeypatch.setattr(drive.pool, "submit", lambda f, *a, **k: f(*a, **k))
+    store.set_setting("access", {"mode": "open"})
+    ch = "UC" + "d" * 22
+
+    def made():
+        j = store.start_job("x@gmail.com", "diagnosis", "Mine", None)
+        store.job_done(j, {"channel": {"id": ch}}, b"%PDF-x", "Mine.pdf")
+        assert signed_in(server, "x@gmail.com", "").get(f"/intel/api/jobs/{j}/pdf?told=1").status_code == 200
+        return j, next(x for x in store.list_copies() if x["job"] == j)
+    assert made()[1]["drive"] == "" and not calls                                    # not set up: nothing sent
+    monkeypatch.setenv("DRIVE_COPY_URL", "https://script.google.com/macros/s/x/exec")
+    monkeypatch.setenv("DRIVE_COPY_KEY", "sekret")
+    j, c = made()
+    assert c["drive"] == "yes" and c["url"] and base64.b64decode(calls[-1]["data"]) == b"%PDF-x" and calls[-1]["channel"] == ch
+    a = signed_in(server, "boss@pingnetwork.in")
+    d = a.get("/intel/api/admin")
+    assert d.json()["folder"].endswith("/top") and "sekret" not in d.text
+    bad.append({"ok": False, "error": "key"})
+    assert a.delete(f"/intel/api/admin/copies/{j}", headers=H).status_code == 400 and store.get_copy(j)      # Drive refused: say so, keep the row
+    bad[0] = None
+    assert "Anyone" in a.post("/intel/api/admin/test-keys", headers=H).json()["drive"] if not os.environ.get("ANTHROPIC_API_KEY") else True
+    j2, c2 = made()
+    assert c2["drive"] == "failed"                                                   # the creator still got the file
+    bad.clear()
+    a = signed_in(server, "boss@pingnetwork.in")
+    assert a.post(f"/intel/api/admin/copies/{j2}/drive", headers=H).status_code == 200 and store.get_copy(j2)["drive"] == "yes"
+    assert a.delete(f"/intel/api/admin/copies/{j}", headers=H).status_code == 200 and calls[-1] == {"action": "delete", "key": "sekret", "job": j}
+    drive.forget(ch)
+    assert calls[-1]["action"] == "forget" and calls[-1]["channel"] == ch

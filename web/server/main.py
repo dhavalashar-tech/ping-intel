@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from . import auth, settings as S, store
 from .auth import admin_user, current_user, staff
 from .engines import audience, channels, matcher, reupload
+from . import drive
 from .jobs import ToolError, submit
 from tools.pitch import db as pitch_db
 
@@ -373,6 +374,7 @@ def channel_delete(cid: str, u=Depends(current_user)):
         raise HTTPException(403, "Only an admin or the person who added this channel can remove it.")
     channels.disconnect(row)
     store.forget_channel(cid)
+    drive.forget(cid)
     return {"ok": True}
 
 
@@ -439,6 +441,7 @@ def hand_over(u: dict, j: dict, told: bool, name: str, kind: str, data: bytes) -
     if told and u["role"] != "team":
         ch = json.loads(j["result"] or "{}").get("channel")
         store.keep_copy(j, ch.get("id", "") if isinstance(ch, dict) else "", name, kind, data)
+        drive.send(j["id"])
     return download(data, name, kind)
 
 
@@ -492,9 +495,11 @@ def job_case(jid: str, b: Case, u=Depends(current_user)):
 # ---------- admin ----------
 @app.get("/api/admin")
 def admin(u=Depends(admin_user)):
+    store.cleanup()
     return {"keys": S.key_status(), "limits": store.limits(), "access": store.access(), "people": [
         {**p, "role": auth.role_of(p["email"], p["hd"])} for p in store.usage_table()],
-        "cases": store.list_cases(), "copies": store.list_copies(), "days": S.RETENTION_DAYS, "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
+        "cases": store.list_cases(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
+        "days": S.RETENTION_DAYS, "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
 
 
 @app.post("/api/admin/test-keys")
@@ -518,6 +523,14 @@ def test_keys(u=Depends(admin_user)):
             out["anthropic"] = "Key not accepted"
         except anthropic.APIError:
             out["anthropic"] = "Couldn't reach Claude"
+    if S.env("DRIVE_COPY_URL") or S.env("DRIVE_COPY_KEY"):
+        try:
+            if not drive.ready():
+                raise RuntimeError("The address must start with https://script.google.com/, and the key must be there too")
+            drive.call("ping")
+            out["drive"] = "Working"
+        except RuntimeError as e:
+            out["drive"] = str(e)
     return out
 
 
@@ -557,7 +570,17 @@ def admin_copy(jid: str, u=Depends(admin_user)):
 
 @app.delete("/api/admin/copies/{jid}")
 def admin_copy_delete(jid: str, u=Depends(admin_user)):
+    try:
+        drive.delete(jid)
+    except RuntimeError as e:
+        raise ToolError(f"Nothing was removed. {e}. Try again.")
     store.delete_copy(jid)
+    return {"ok": True}
+
+
+@app.post("/api/admin/copies/{jid}/drive")
+def admin_copy_send(jid: str, u=Depends(admin_user)):
+    drive.send(jid)
     return {"ok": True}
 
 

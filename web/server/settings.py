@@ -86,6 +86,8 @@ def key_status() -> list[dict]:
          "for": "Backup transcripts in Reupload Finder, second opinion in Feed Matcher"},
         {"id": "transcripts", "name": "Transcript service", "ok": bool(env("YT_TRANSCRIPT_IO_TOKEN")), "needed": False,
          "vars": "YT_TRANSCRIPT_IO_TOKEN", "for": "Backup transcripts when YouTube blocks the server"},
+        {"id": "drive", "name": "Google Drive copies", "ok": bool(env("DRIVE_COPY_URL") and env("DRIVE_COPY_KEY")), "needed": False,
+         "vars": "DRIVE_COPY_URL, DRIVE_COPY_KEY", "for": "Keeping Ping's copies of creator reports in a private Drive folder"},
         {"id": "email", "name": "Case email", "ok": bool(env("SMTP_HOST") and env("CASE_EMAIL_TO")), "needed": False,
          "vars": "SMTP_HOST, SMTP_USER, SMTP_PASSWORD, CASE_EMAIL_TO", "for": "Emailing Ping Shield cases to the team"},
     ]

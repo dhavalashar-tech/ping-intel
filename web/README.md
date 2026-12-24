@@ -34,7 +34,7 @@ Until Google verifies the OAuth app, channel owners see an "unverified app" warn
 - Admins can press **Creator view** to see and use the suite exactly as a creator does, with a creator's limits. The server applies the creator's rules while it is on.
 - Monthly limits per person and tool, changed on the Admin page. Failed runs aren't counted. Admins have no limit.
 - Each person sees only their own reports. Connected channels are visible to the whole Ping team; a creator sees only their own.
-- When a creator downloads a PDF or CSV, an admin-only copy is kept under Admin, Creator reports. The page tells the creator above the button; without that line (`told=1`) no copy is made. Copies are deleted after `RETENTION_DAYS`, when the channel is removed, or by an admin. Get legal advice on whether private analytics need explicit consent before opening this to real creators, and add it to the privacy policy.
+- When a creator downloads a PDF or CSV, an admin-only copy is kept under Admin, Creator reports. The page tells the creator above the button; without that line (`told=1`) no copy is made. To also keep them in Google Drive, set up `web/drive_copy.gs` (steps below). Copies are deleted `RETENTION_DAYS` after the report was made, when the channel is removed, or by an admin. Get legal advice on whether private analytics need explicit consent before opening this to real creators, and add it to the privacy policy.
 - Reports are deleted after `RETENTION_DAYS`. YouTube's API policy limits how long its data may be stored without refreshing, so check it before raising this.
 - Channel access is view-only and stored encrypted. Removing a channel also revokes it with Google.
 
@@ -73,3 +73,13 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 ```
 
 In the Google Cloud OAuth client add two redirect addresses: `https://YOUR-APP.streamlit.app/oauth2callback` (signing in) and `https://YOUR-APP.streamlit.app` (connecting channels). Reports, usage counts, Admin page changes and connected channels are lost when Streamlit restarts the app, so this is for demos only.
+
+## Google Drive copies of creator reports
+
+1. Signed in as the Ping account that should own the files, open script.google.com, New project, and paste `web/drive_copy.gs`.
+2. Services, add **Drive API**. This lets it delete for good instead of using the bin.
+3. Choose `setup`, press Run, and allow access. The log shows the folder and `DRIVE_COPY_KEY`.
+4. Deploy, New deployment, Web app. Execute as **Me**, access **Anyone**. Copy the address that ends in `/exec`.
+5. Put both in the server's settings or Streamlit Secrets (above the first `[section]`): `DRIVE_COPY_URL` and `DRIVE_COPY_KEY`. Restart, then press Test the keys on the Admin page.
+
+"Anyone" only means the app can reach it without a Google sign-in; requests without the key are refused. The script deletes copies 30 days after the report was made, every night, even if the app is off.
