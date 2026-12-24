@@ -15,12 +15,12 @@ window.STAGE = (() => {
     waiting = { id: `${run}-${++n}`, done };
     post('setComponentValue', { value: { ...req, id: waiting.id }, dataType: 'json' });
   }));
-  async function call(path, method, body) {
+  async function call(path, method, body, view) {
     if (body instanceof FormData) {
       const f = body.get('file');
       body = { __file: { label: body.get('label'), name: f.name, text: await f.text() } };
     }
-    const r = await send({ path, method, body: body ?? null });
+    const r = await send({ path, method, body: body ?? null, view: view || '' });
     const d = r.json ?? {};
     if (r.status >= 400) throw new Error(typeof d.detail === 'string' ? d.detail : 'Something in the form isn\'t right. Check it and try again.');
     return d;

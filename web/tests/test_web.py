@@ -299,3 +299,31 @@ def test_admin_saves(server):
     assert d["limits"] == lim and d["access"]["invited"] == ["new@x.com"]
     blob = json.dumps(d)
     assert "yk" not in blob.split('"keys"')[0] and not any(v in blob for v in (os.environ["TOKEN_ENCRYPTION_KEY"],))
+
+
+def test_admin_sees_the_creator_side(server, monkeypatch):
+    v = {**H, "x-view-as": "creator"}
+    c = signed_in(server, "boss@pingnetwork.in")
+    _, r, _ = connect(monkeypatch, c)                       # a channel the team connected
+    signed_in(c, "boss@pingnetwork.in")
+    assert c.get("/intel/api/channels").json()["channels"]
+    d = c.get("/intel/api/me", headers=v).json()
+    assert d["user"]["role"] == "creator" and d["user"]["viewing"] and d["usage"]["pitch"]["limit"] == 1
+    assert c.get("/intel/api/channels", headers=v).json()["channels"] == []
+    assert c.get("/intel/api/admin", headers=v).status_code == 403
+    assert c.post("/intel/api/channels/invite", json={"channel_id": CID, "owner_email": "o@x.com"}, headers=v).status_code == 403
+    assert c.get("/intel/api/me").json()["user"]["role"] == "admin"
+    signed_in(c)                                            # the header gives nobody else anything
+    assert c.get("/intel/api/me", headers={"x-view-as": "admin"}).json()["user"]["role"] == "team"
+    assert c.get("/intel/api/me", headers=v).json()["user"]["role"] == "team"
+
+
+def test_creator_connects_own_channel(server, monkeypatch):
+    store.set_setting("access", {"mode": "team", "invited": ["x@gmail.com"]})
+    c = signed_in(server, "x@gmail.com", "")
+    mine = "UC" + "m" * 22
+    url = c.post("/intel/api/channels/connect", headers=H).json()["url"]
+    monkeypatch.setattr(auth.go, "exchange_code", lambda *a: {"scope": " ".join(auth.go.scopes_for(False)), "refresh_token": "rt", "id_token": idt(email="x@gmail.com")})
+    monkeypatch.setattr(channels.yd, "my_channels", lambda cr: [{"id": mine, "snippet": {"title": "Mine", "thumbnails": {}}}])
+    r = c.get(f"/intel/oauth/callback?state={url.split('state=')[1].split('&')[0]}&code=x", follow_redirects=False)
+    assert r.status_code == 303 and [x["channel_id"] for x in c.get("/intel/api/channels").json()["channels"]] == [mine]

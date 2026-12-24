@@ -35,7 +35,9 @@ def current_user(request: Request) -> dict:
     role = role_of(u["email"], u["hd"]) if u else None
     if not role:
         raise HTTPException(401, "Please sign in.")
-    return {**u, "role": role}
+    # An admin can look at the suite as a creator. The server really applies the creator's rules, not only the page.
+    viewing = role == "admin" and request.headers.get("x-view-as") == "creator"
+    return {**u, "role": "creator" if viewing else role, "viewing": viewing}
 
 
 def admin_user(request: Request) -> dict:

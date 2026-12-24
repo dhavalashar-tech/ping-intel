@@ -83,14 +83,14 @@ app, store, component = start(secret("APP_URL").rstrip("/") or f"{url.scheme}://
 ss = st.session_state
 
 
-def ask(path: str, method: str = "GET", **k):
+def ask(path: str, method: str = "GET", view: str = "", **k):
     from fastapi.testclient import TestClient
     from web.server import auth
     # Streamlit can't set cookies, so one fixed value stands in for "the browser that started this".
     # An invite still only accepts the exact channel it was made for.
     cookies = {auth.COOKIE: ss.get("token", ""), auth.BROWSER: "streamlit"}
     c = TestClient(app, raise_server_exceptions=False, follow_redirects=False, cookies=cookies)
-    return c.request(method, path, headers={"x-ping-intel": "1"}, **k)
+    return c.request(method, path, headers={"x-ping-intel": "1", "x-view-as": view}, **k)
 
 
 def sign_in(given: str) -> dict:
@@ -125,7 +125,7 @@ def answer(req: dict) -> dict:
         k = {"data": {"label": f["label"]}, "files": {"file": (f["name"], f["text"].encode())}}
     elif body is not None:
         k = {"json": body}
-    r = ask("/api/" + path, method, **k)
+    r = ask("/api/" + path, method, view="creator" if req.get("view") == "creator" else "", **k)
     if req.get("file") and r.status_code == 200:
         name = re.search(r'filename="([^"]+)"', r.headers.get("content-disposition", ""))
         return {"status": 200, "file": base64.b64encode(r.content).decode(), "type": r.headers["content-type"], "name": name[1] if name else "report"}

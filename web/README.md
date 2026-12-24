@@ -31,6 +31,7 @@ Until Google verifies the OAuth app, channel owners see an "unverified app" warn
 ## Rules built in
 
 - Ping team: Google accounts in the `TEAM_DOMAIN` Workspace. Creators: only invited emails, unless an admin opens it to everyone.
+- Admins can press **Creator view** to see and use the suite exactly as a creator does, with a creator's limits. The server applies the creator's rules while it is on.
 - Monthly limits per person and tool, changed on the Admin page. Failed runs aren't counted. Admins have no limit.
 - Each person sees only their own reports. Connected channels are visible to the whole Ping team; a creator sees only their own.
 - Reports are deleted after `RETENTION_DAYS`. YouTube's API policy limits how long its data may be stored without refreshing, so check it before raising this.

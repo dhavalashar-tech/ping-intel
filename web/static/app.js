@@ -5,6 +5,7 @@ const STAGE = window.STAGE || null;                // set only inside the Stream
 const ROOT = document.documentElement.dataset.root || '';
 const main = document.getElementById('main');
 let me = { user: null, tools: {}, usage: {} };
+let viewAs = '';                                   // 'creator' while an admin looks at the creator's side
 let poll = 0;                                      // changes on every page change, so old polling stops
 
 /* ---------- small helpers ---------- */
@@ -37,12 +38,12 @@ let toastT;
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => t.className = '', 6000); }
 
 async function api(path, method = 'GET', body) {
-  if (STAGE) return STAGE.call(path, method, body);
+  if (STAGE) return STAGE.call(path, method, body, viewAs);
   if (PREVIEW) throw new Error('This is a preview with sample data. This step works on the real site.');
   const form = body instanceof FormData;
   let r;
   try {
-    r = await fetch(`${ROOT}/api/${path}`, { method, headers: { 'x-ping-intel': '1', ...(body && !form ? { 'content-type': 'application/json' } : {}) }, body: form ? body : body && JSON.stringify(body) });
+    r = await fetch(`${ROOT}/api/${path}`, { method, headers: { 'x-ping-intel': '1', ...(viewAs ? { 'x-view-as': viewAs } : {}), ...(body && !form ? { 'content-type': 'application/json' } : {}) }, body: form ? body : body && JSON.stringify(body) });
   } catch { throw new Error('No connection. Check your internet and try again.'); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -87,7 +88,7 @@ const ICON = {
   matcher: '<path d="M5 10h15v20H5zM10 16l5 4-5 4z"/><path d="M25 14h10M25 20h10M25 26h6"/><circle class="dot" cx="35" cy="26" r="2.6"/>',
   reupload: '<path d="M13 13h21v18H13z"/><path d="M8 26H6V8h21v2"/><path d="M20 18l7 4-7 4z"/><circle class="dot" cx="34" cy="13" r="3.4"/>',
 };
-const TOOLS = [
+const TEAM_TOOLS = [
   { id: 'pitch', name: 'PING Pitch', short: 'Pitch', line: 'Show a brand why this channel fits', intro: 'A brand-ready report from the channel\'s own YouTube Analytics, with an honest fit check for the brand you name.',
     give: 'A connected channel and the brand\'s name', get: 'A PDF media kit with audience, best content and a clear fit verdict' },
   { id: 'diagnosis', name: 'Channel Diagnosis', short: 'Diagnosis', line: 'See what works and what to fix', intro: 'A full check-up of one channel: what works, what needs fixing, and what to do first.',
@@ -99,17 +100,28 @@ const TOOLS = [
   { id: 'reupload', name: 'Reupload Finder', short: 'Reupload Finder', line: 'Find copies and act on them', intro: 'Finds likely copies of a video by words, thumbnail and details. You review each one and send the real copies to Ping Shield.',
     give: 'The original video link', get: 'A ranked list of likely copies, the copied minutes, and a case for Ping Shield' },
 ];
-const tool = id => TOOLS.find(t => t.id === id);
+/* A creator works on one channel, their own, so they start with its check-up and the pitch becomes their media kit. */
+const MINE = {
+  pitch: { name: 'My Media Kit', short: 'My Media Kit', line: 'Show brands why you fit', intro: 'A brand-ready report about your channel, from your own YouTube Analytics. Name a brand to check how well you fit.', give: 'Your connected channel, and a brand if you have one in mind', get: 'A PDF to send to brands, with your audience, best content and a clear fit verdict' },
+  diagnosis: { intro: 'A full check-up of your channel: what works, what needs fixing, and what to do first.', give: 'Your connected channel and a date range' },
+  audience: { give: 'Any public video link, or your connected channel' },
+};
+const isCreator = () => me.user?.role === 'creator';
+const tools = () => isCreator() ? ['diagnosis', 'audience', 'matcher', 'pitch', 'reupload'].map(id => ({ ...TEAM_TOOLS.find(t => t.id === id), ...MINE[id] })) : TEAM_TOOLS;
+const tool = id => tools().find(t => t.id === id);
+async function look(as) { viewAs = as; await load(); location.hash = 'home'; route(); }
 
 /* ---------- page frame ---------- */
 function show(...kids) { main.replaceChildren(...kids.flat().filter(Boolean)); }
 function frame(current) {
-  const items = TOOLS.map(t => [t.id, t.short]);
+  const items = tools().map(t => [t.id, t.short]);
+  document.getElementById('viewbar')?.remove();
+  if (me.user?.viewing) document.querySelector('.top').after(h('div.viewbar', { id: 'viewbar' }, h('div.wrap', null, h('b', null, 'Creator view. This is what a creator sees, with a creator\'s limits.'), act('Back to admin', () => look(''), 'btn.small'))));
   if (me.user?.role === 'admin') items.push(['admin', 'Admin']);
   document.getElementById('nav').replaceChildren(...items.map(([id, n]) => h('a', { href: '#' + id, 'aria-current': id === current && 'page' }, n)));
   document.querySelector('#nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   document.getElementById('who').replaceChildren(me.user
-    ? act('Sign out', async () => { await api('logout', 'POST'); me.user = null; location.hash = 'home'; route(); }, 'btn.small') : signIn('btn.small'));
+    ? h('div.row', { style: 'flex-wrap:nowrap' }, me.user.role === 'admin' && act('Creator view', () => look('creator'), 'btn.small.wide'), act('Sign out', async () => { await api('logout', 'POST'); me.user = null; viewAs = ''; location.hash = 'home'; route(); }, 'btn.small')) : signIn('btn.small'));
 }
 function signIn(cls = 'btn.go') {
   if (PREVIEW) return h('span.tag', null, 'Preview');
@@ -128,15 +140,15 @@ function home() {
   const y = [150, 82, 34, 8, 0], x = [0, 14, 22, 14, 0];
   show(
     h('div.hero', null, h('div.wrap', null,
-      h('h1', null, 'Five tools for every channel Ping works with'),
-      h('p', null, 'Win the brand, check the channel, listen to viewers, get suggested more, and protect the content. All in one place.'),
-      h('div.row', null, me.user ? h('a.btn.go', { href: '#pitch' }, 'Start a pitch') : !PREVIEW && signIn(), h('a.btn' + (PREVIEW ? '.go' : ''), { href: '#sample-diagnosis' }, 'See a sample report')),
+      h('h1', null, isCreator() ? 'Five tools to understand and grow your channel' : 'Five tools for every channel Ping works with'),
+      h('p', null, isCreator() ? 'Check how your channel is doing, hear your viewers, get suggested more, win brands and find copies. Ping\'s team is behind you at every step.' : 'Win the brand, check the channel, listen to viewers, get suggested more, and protect the content. All in one place.'),
+      h('div.row', null, me.user ? h('a.btn.go', { href: isCreator() ? '#diagnosis' : '#pitch' }, isCreator() ? 'Check my channel' : 'Start a pitch') : !PREVIEW && signIn(), h('a.btn' + (PREVIEW ? '.go' : ''), { href: '#sample-diagnosis' }, 'See a sample report')),
       h('div.path', null,
         svg('arc wide', '0 0 1000 384', '<path vector-effect="non-scaling-stroke" d="M-600 500L-100 246C150 118 500 42 1000 40L1800 40"/>'),
         svg('arc tall', '0 0 120 600', '<path vector-effect="non-scaling-stroke" d="M38 40C72 180 72 420 38 660"/>'),
-        h('ol', null, TOOLS.map((t, i) => h('li', { style: `--y:${y[i]}px;--x:${x[i]}px` }, h('a', { href: '#' + t.id }, h('div.disc', null, svg('ic', '0 0 40 40', ICON[t.id])), h('div', null, h('b', null, t.name), h('span', null, t.line)))))),
+        h('ol', null, tools().map((t, i) => h('li', { style: `--y:${y[i]}px;--x:${x[i]}px` }, h('a', { href: '#' + t.id }, h('div.disc', null, svg('ic', '0 0 40 40', ICON[t.id])), h('div', null, h('b', null, t.name), h('span', null, t.line)))))),
       ))),
-    h('section.tools', null, h('div.wrap', null, h('h2', null, 'What you give, what you get'), TOOLS.map(t => h('article', null,
+    h('section.tools', null, h('div.wrap', null, h('h2', null, 'What you give, what you get'), tools().map(t => h('article', null,
       h('h3', null, t.name), h('dl', null, h('dt', null, 'You give'), h('dd', null, t.give)), h('dl', null, h('dt', null, 'You get'), h('dd', null, t.get)),
       h('div.row', null, me.user && h('a.btn.small', { href: '#' + t.id }, 'Open'), h('a.btn.small', { href: '#sample-' + t.id }, 'See sample')))))),
     h('section.facts', null, h('div.wrap', null, h('h2', null, 'How channel data is handled'), h('ul', null,
@@ -161,9 +173,9 @@ const FORMS = {
       toolForm('audience/video', 'Read the comments', [link('url', 'Video link'),
         h('div.two', null, field('Comments to read', select('max_comments', [['200', 'Up to 200'], ['500', 'Up to 500'], ['1000', 'Up to 1,000'], ['2000', 'Up to 2,000']], '500')), field('Report language', select('language', LANGS)))],
         d => ({ ...d, max_comments: +d.max_comments })),
-      h('h2', { style: 'margin-top:26px' }, 'Read a connected channel'),
+      h('h2', { style: 'margin-top:26px' }, isCreator() ? 'Read my channel' : 'Read a connected channel'),
       ok ? toolForm('audience/channel', 'Read the latest 20 videos', [h('div.two', null, field('Channel', connectedPicker(channels)), field('Report language', select('language', LANGS)))])
-        : h('p', null, 'No channel is connected yet. ', h('a', { href: '#pitch' }, 'Connect one on the Pitch page'), '.')];
+        : h('p', null, 'No channel is connected yet. ', h('a', { href: isCreator() ? '#diagnosis' : '#pitch' }, isCreator() ? 'Connect your channel' : 'Connect one on the Pitch page'), '.')];
   },
   reupload: () => [h('h2', null, 'Scan for copies'), toolForm('reupload/scan', 'Scan for copies', [link('url', 'Original video link'),
     h('div.two', null, field('Where was it published first?', select('first_platform', ['YouTube', 'Instagram', 'Facebook', 'TikTok', 'My website', 'Other'])), field('First published on', h('input', { name: 'first_date', type: 'date', max: local(new Date()) }), 'Optional')),
@@ -195,14 +207,14 @@ function reportForm(mode, { channels, ready }) {
   const ok = channels.filter(c => c.status === 'connected');
   const pitch = mode === 'pitch';
   return [
-    h('h2', null, pitch ? 'Make a brand pitch' : 'Diagnose a channel'),
-    ok.length ? toolForm('report', pitch ? 'Make the pitch' : 'Run the diagnosis', [
+    h('h2', null, pitch ? (isCreator() ? 'Make my media kit' : 'Make a brand pitch') : isCreator() ? 'Check my channel' : 'Diagnose a channel'),
+    ok.length ? toolForm('report', pitch ? (isCreator() ? 'Make my media kit' : 'Make the pitch') : 'Run the diagnosis', [
       field('Channel', connectedPicker(channels)),
       h('div.two', null, field('From', h('input', { name: 'start', type: 'date', required: true, value: ago(30), max: local(new Date()) })), field('To', h('input', { name: 'end', type: 'date', required: true, value: ago(3), max: local(new Date()) }), 'YouTube data is 2 to 3 days behind.')),
       pitch && [h('div.two', null, field('Brand', h('input', { name: 'brand', maxlength: 80, placeholder: 'e.g. Tata Sampann' }), 'Leave empty for a general media kit.'), field('What does the brand sell?', h('input', { name: 'about', maxlength: 300, placeholder: 'e.g. packaged spices for home cooks' }), 'Optional, makes the fit check better')),
         h('div.two', null, field('Contact email on the last page', h('input', { name: 'contact', type: 'email', value: me.user.email })), field('Booking link', h('input', { name: 'booking', maxlength: 200 }), 'Optional')),
         h('label.tick', null, h('input', { type: 'checkbox', name: 'revenue' }), h('span', null, 'Include estimated revenue. Usually left out of reports for brands.'))],
-    ], d => ({ ...d, mode, revenue: !!d.revenue })) : h('p', null, 'Connect a channel first. The owner approves once, then you can run reports any time.'),
+    ], d => ({ ...d, mode, revenue: !!d.revenue })) : h('p', null, isCreator() ? 'Connect your channel first. You approve once, and can remove access at any time.' : 'Connect a channel first. The owner approves once, then you can run reports any time.'),
     channelManager(channels)];
 }
 
@@ -223,7 +235,7 @@ function channelManager(list) {
   } }, h('div.two', null, field('Channel ID', h('input', { name: 'channel_id', required: true, placeholder: 'UC...', maxlength: 30 })), field('Owner\'s email', h('input', { name: 'owner_email', type: 'email', required: true }))),
     field('Note', h('input', { name: 'note', maxlength: 200, placeholder: 'e.g. for the Diwali campaign' }), 'Optional'),
     h('label.tick', null, h('input', { type: 'checkbox', name: 'revenue' }), h('span', null, 'Also ask for revenue data')), h('div', null, h('button.btn', { type: 'submit' }, 'Create invite link')));
-  return h('section.stack', { style: 'margin-top:26px' }, h('h2', null, 'Channels'),
+  return h('section.stack', { style: 'margin-top:26px' }, h('h2', null, staff ? 'Channels' : 'My channel'),
     list.length ? h('ul.list', null, list.map(c => { const [cls, t] = STATUS[c.status] || ['', c.status]; return h('li.row', { style: 'justify-content:space-between' }, h('div', null, h('b', null, c.channel_title || c.channel_id), h('div.small.soft', null, [c.owner_email, c.note].filter(Boolean).join(', '))),
       h('div.row', null, h('span.tag.' + (cls || 'x'), null, t), sure('Remove', 'Press again to remove', async () => { await api('channels/' + encodeURIComponent(c.channel_id), 'DELETE'); route(); }))); })) : null,
     staff ? h('details', { open: !list.length }, h('summary', null, 'Invite a channel owner'), form, out)
@@ -401,13 +413,13 @@ async function adminPage() {
   const limits = {}, cell = (r, t) => { const i = h('input', { type: 'number', min: 0, max: 100000, required: true, value: d.limits[r][t], 'aria-label': `${r} limit for ${me.tools[t]}` }); (limits[r] ??= {})[t] = i; return h('td', null, i); };
   const mode = h('select', null, [['team', 'Ping team, and the people listed below'], ['open', 'Anyone with a Google account, as a creator']].map(([v, t]) => h('option', { value: v, selected: v === d.access.mode }, t)));
   const invited = h('textarea', { placeholder: 'creator@gmail.com' }, d.access.invited.join('\n'));
-  show(h('div.head', null, h('div.wrap', null, h('h1', null, 'Admin'), h('p', null, 'Keys, limits, access and usage.'))), h('div.wrap.body', null,
+  show(h('div.head', null, h('div.wrap', null, h('h1', null, 'Admin'), h('p', null, 'Keys, limits, access and usage.'), h('div', { style: 'margin-top:16px' }, act('See the creator view', () => look('creator'), 'btn.small')))), h('div.wrap.body', null,
     block('Setup check', h('table', null, h('tbody', null, d.keys.map(k => h('tr', null, h('td', null, h('b', null, k.name), h('div.small.soft', null, k.for)), state[k.id] = h('td', null, h('span.tag.' + (k.ok ? 'good' : k.needed ? 'bad' : 'mid'), null, k.ok ? 'Set' : k.needed ? 'Missing' : 'Optional, not set'), !k.ok && h('div.small.soft', { style: 'overflow-wrap:anywhere' }, k.vars)))))),
       h('div', null, act('Test YouTube and Claude keys', async () => { const r = await api('admin/test-keys', 'POST'); for (const [k, v] of Object.entries(r)) state[k].replaceChildren(h('span.tag.' + (v === 'Working' ? 'good' : 'bad'), null, v)); if (!Object.keys(r).length) toast('No keys to test yet.'); })),
       h('p.small.soft', { style: 'overflow-wrap:anywhere' }, `Redirect address to add in Google Cloud: ${d.redirect}`)),
     block('Monthly runs per person', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, h('th', null, 'Tool'), h('th', null, 'Ping team'), h('th', null, 'Creators'))), h('tbody', null, Object.entries(me.tools).map(([t, n]) => h('tr', null, h('td', null, n), cell('team', t), cell('creator', t)))))), h('p.small.soft', null, 'Admins have no limit. Limits reset on the 1st, India time.')),
     block('Who can sign in', field('Access', mode), field('Invited creators', invited, 'One email per line.'), h('div', null, act('Save limits and access', async () => { const L = {}; for (const r in limits) { L[r] = {}; for (const t in limits[r]) { if (!limits[r][t].reportValidity()) return; L[r][t] = +limits[r][t].value; } } await api('admin', 'PUT', { limits: L, mode: mode.value, invited: invited.value.split('\n') }); toast('Saved.'); }, 'btn.go'))),
-    block('Who used what this month', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Person', 'Role', ...TOOLS.map(t => t.short)].map(x => h('th', null, x)))), h('tbody', null, d.people.map(p => h('tr', null, h('td', null, p.email), h('td', null, p.role || 'no access'), TOOLS.map(t => h('td', null, String(p.used[t.id]))))))))),
+    block('Who used what this month', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Person', 'Role', ...TEAM_TOOLS.map(t => t.short)].map(x => h('th', null, x)))), h('tbody', null, d.people.map(p => h('tr', null, h('td', null, p.email), h('td', null, p.role || 'no access'), TEAM_TOOLS.map(t => h('td', null, String(p.used[t.id]))))))))),
     block('Ping Shield cases', d.cases.length ? h('ul.list', null, d.cases.map(c => h('li', null, h('a', { href: `${ROOT}/api/admin/cases/${encodeURIComponent(c.id)}.csv` }, c.id), ` ${c.title}`, h('div.small.soft', null, `${c.copies} copies, from ${c.email}, ${c.emailed ? 'emailed to the team' : 'not emailed'}`)))) : h('p.soft', null, 'No cases yet.'))));
 }
 

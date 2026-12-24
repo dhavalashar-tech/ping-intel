@@ -129,7 +129,7 @@ def callback(request: Request, state: str = "", code: str = "", error: str = "")
         for ch in channels.finish_connect(tok, None):
             channels.save_connection(ch, "Self sign-up")
             store.add_member(ch["id"], me["email"])
-        return message("#pitch")
+        return message("#diagnosis")
     except ToolError as e:
         return HTMLResponse(page(notice=str(e)), 400)
     except (RuntimeError, ValueError):
@@ -168,7 +168,7 @@ def me(request: Request):
     except HTTPException:
         return {**base, "user": None}
     used = store.used(u["email"])
-    return {**base, "user": {k: u[k] for k in ("email", "name", "picture", "role")},
+    return {**base, "user": {k: u[k] for k in ("email", "name", "picture", "role", "viewing")},
             "usage": {t: {"used": used[t], "limit": limit_for(u, t)} for t in S.TOOLS}}
 
 
@@ -179,7 +179,7 @@ def run(u: dict, tool: str, title: str, fn) -> dict:
     try:
         return {"job": submit(u, tool, title, limit_for(u, tool), fn)}
     except store.LimitReached:
-        raise HTTPException(429, f"You've used all your {S.TOOLS[tool]} runs for this month. They reset on the 1st. "
+        raise HTTPException(429, f"You've used all your {'My Media Kit' if tool == 'pitch' and not staff(u) else S.TOOLS[tool]} runs for this month. They reset on the 1st. "
                                  "Need more? Write to partner.support@pingnetwork.in.")
 
 
