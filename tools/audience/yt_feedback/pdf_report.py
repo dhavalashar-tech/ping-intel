@@ -25,8 +25,11 @@ INK = (24, 32, 44)
 MUTED = (93, 102, 118)
 LINE = (225, 228, 235)
 SOFT = (244, 245, 248)
-ACCENT = (58, 75, 214)
-ACCENT_SOFT = (232, 234, 252)
+COVER = (66, 148, 248)     # Ping blue
+DEEP = (4, 18, 71)         # small text on the cover
+CORAL = (255, 104, 73)
+ACCENT = (17, 42, 140)     # navy
+ACCENT_SOFT = (236, 245, 253)
 POS = (35, 135, 90)
 NEU = (154, 161, 173)
 NEG = (201, 68, 59)
@@ -133,7 +136,7 @@ class _PDF(FPDF):
         self.set_font("body", "B", 13)
         self.set_text_color(*INK)
         self.cell(0, 8, text, new_x="LMARGIN", new_y="NEXT", align="L")
-        self.set_draw_color(*ACCENT)
+        self.set_draw_color(*CORAL)
         self.set_line_width(0.6)
         self.line(self.l_margin, self.get_y(), self.l_margin + 14, self.get_y())
         self.set_line_width(0.2)
@@ -213,7 +216,7 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
 
     # ---- cover band: logo chip + website on top, then label, title, meta ----
     lm = pdf.l_margin
-    pdf.set_fill_color(*ACCENT)
+    pdf.set_fill_color(*COVER)
     pdf.rect(0, 0, pdf.w, 200, style="F")  # trimmed below once the content height is known
     chip_h = 14
     pdf.set_fill_color(255, 255, 255)
@@ -223,12 +226,12 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
     pdf.logo(lm + 4, 12 + 3, logo_h)
     site = _display_url(WEBSITE_URL)
     pdf.set_font("body", "", 8.5)
-    pdf.set_text_color(225, 228, 255)
+    pdf.set_text_color(*DEEP)
     pdf.set_xy(lm, 12)
     pdf.cell(pdf.cw, chip_h, site, align="R", link=WEBSITE_URL)
     pdf.set_xy(lm, 31)
     pdf.set_font("body", "B", 8.5)
-    pdf.set_text_color(210, 215, 255)
+    pdf.set_text_color(*DEEP)
     pdf.cell(0, 5, "AUDIENCE VOICE REPORT", new_x="LMARGIN", new_y="NEXT", align="L")
     pdf.ln(1.5)
     pdf.set_font("body", "B", 18)
@@ -236,7 +239,7 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
     pdf.multi_cell(0, 8.5, _short(title, 140), new_x="LMARGIN", new_y="NEXT", align="L")
     pdf.ln(1.5)
     pdf.set_font("body", "", 9)
-    pdf.set_text_color(225, 228, 255)
+    pdf.set_text_color(*DEEP)
     bits = [clean(video.get("channel", ""))]
     if video.get("views"):
         bits.append(f"{int(video['views']):,} views")

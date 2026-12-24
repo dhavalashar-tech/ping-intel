@@ -6,14 +6,14 @@ from datetime import datetime, timezone
 from .channel import channel_stats, gender_label
 from .channel_analyze import ChannelProfile
 from .channel_report import DEVICE, SUBS, WHY_LATEST, country, fmt_duration, leaderboard, video_title
-from .pdf_report import (ACCENT, ACCENT_SOFT, CONTACT_URL, CTA_LABEL, INK, LINE, MUTED, NEG, NEU, POS, SENT_COLOR,
+from .pdf_report import (COVER, DEEP, ACCENT, ACCENT_SOFT, CONTACT_URL, CTA_LABEL, INK, LINE, MUTED, NEG, NEU, POS, SENT_COLOR,
                          WEBSITE_URL, _display_url, _PDF, _quotes, _short, _stat, clean)
 from .youtube import Comment
 
 
 def _cover(pdf: _PDF, channel: dict, n_videos: int, n_comments: int):
     lm = pdf.l_margin
-    pdf.set_fill_color(*ACCENT)
+    pdf.set_fill_color(*COVER)
     pdf.rect(0, 0, pdf.w, 200, style="F")
     chip_h, logo_h = 14, 8
     pdf.set_fill_color(255, 255, 255)
@@ -21,12 +21,12 @@ def _cover(pdf: _PDF, channel: dict, n_videos: int, n_comments: int):
     pdf.rect(lm, 12, chip_w, chip_h, style="F", round_corners=True, corner_radius=2)
     pdf.logo(lm + 4, 15, logo_h)
     pdf.set_font("body", "", 8.5)
-    pdf.set_text_color(225, 228, 255)
+    pdf.set_text_color(*DEEP)
     pdf.set_xy(lm, 12)
     pdf.cell(pdf.cw, chip_h, _display_url(WEBSITE_URL), align="R", link=WEBSITE_URL)
     pdf.set_xy(lm, 31)
     pdf.set_font("body", "B", 8.5)
-    pdf.set_text_color(210, 215, 255)
+    pdf.set_text_color(*DEEP)
     pdf.cell(0, 5, "BRAND-READY AUDIENCE PROFILE", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(1.5)
     pdf.set_font("body", "B", 20)
@@ -34,7 +34,7 @@ def _cover(pdf: _PDF, channel: dict, n_videos: int, n_comments: int):
     pdf.multi_cell(0, 9, _short(channel.get("title", ""), 90), new_x="LMARGIN", new_y="NEXT", align="L")
     pdf.ln(1.5)
     pdf.set_font("body", "", 9)
-    pdf.set_text_color(225, 228, 255)
+    pdf.set_text_color(*DEEP)
     bits = [clean(channel.get("handle", "")), clean(channel.get("niche", "")), clean(channel.get("contact_email", "")),
             f"{n_comments:,} comments read from the {n_videos} latest videos",
             "report " + datetime.now(timezone.utc).strftime("%d %b %Y")]

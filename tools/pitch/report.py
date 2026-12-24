@@ -1,6 +1,7 @@
 """PDF channel report for Ping Pitch (fpdf2 + matplotlib)."""
 import datetime as dt
 import io
+from pathlib import Path
 import os
 
 import matplotlib
@@ -20,20 +21,24 @@ except ImportError:      # names fall back to the short list below
 _HERE = os.path.dirname(os.path.abspath(__file__))
 FONT_DIR = os.path.join(_HERE, "fonts") if os.path.isdir(os.path.join(_HERE, "fonts")) else _HERE
 
-NAVY = (22, 44, 145)      # Kaaching / PING navy
-ACCENT = (239, 114, 86)   # Kaaching coral (brand-pitch accent)
+# One Ping look for every PDF and the website: blue covers, navy text, coral accents.
+LOGO = Path(__file__).resolve().parent.parent / "audience" / "yt_feedback" / "assets" / "ping-logo.png"
+BLUE = (66, 148, 248)     # covers
+DEEP = (4, 18, 71)        # small text on blue
+NAVY = (17, 42, 140)
+ACCENT = (255, 104, 73)   # coral: stripes, bars, highlights
 GREY = (110, 117, 128)
 LIGHT = (236, 245, 253)
 LINE = (227, 233, 243)
 
 # ---- Diagnosis-report palette (matches Shweta's mockup); applied only while _DIAG is True ----
-RED_DEEP = (123, 23, 29)   # header band + CTA
-RED = (198, 40, 40)        # section numbers, action accents, peak bars
+RED_DEEP = NAVY             # call-to-action band
+RED = (196, 58, 29)        # the same coral, dark enough to read as text
 SKY = (234, 242, 251)      # pale-blue tile / "what this tells us" box
 SKY_HEAD = (219, 233, 248)  # table header fill
 SKY_INK = (38, 92, 162)    # blue headings / table-header text
-ROSE = (252, 236, 236)     # pale-pink "action points" box
-CHART_BLUE = (59, 130, 196)
+ROSE = (255, 240, 235)     # pale coral "action points" box
+CHART_BLUE = BLUE
 _DIAG = False              # set True around the diagnosis body so shared helpers restyle
 
 TRAFFIC_NAMES = {
@@ -147,7 +152,7 @@ def _section(pdf, title):
     pdf.set_font("Noto", "B", 12)
     pdf.set_text_color(*NAVY)
     pdf.cell(0, 7, title, new_x="LMARGIN", new_y="NEXT")
-    pdf.set_draw_color(*(RED if _DIAG else ACCENT))
+    pdf.set_draw_color(*ACCENT)
     pdf.set_line_width(0.6)
     pdf.line(pdf.l_margin, pdf.get_y(), pdf.l_margin + 18, pdf.get_y())
     pdf.ln(3)
@@ -248,7 +253,7 @@ def _chart(daily, column, title, color, money=False):
     y = daily[column]
     ax.plot(x, y, color=[c / 255 for c in color], linewidth=1.8)
     ax.fill_between(x, y, color=[c / 255 for c in color], alpha=0.12)
-    ax.set_title(title, loc="left", fontsize=10, color="#1D318A", fontweight="bold")
+    ax.set_title(title, loc="left", fontsize=10, color="#112A8C", fontweight="bold")
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
     ax.spines["left"].set_color("#cccccc")
@@ -596,7 +601,7 @@ def _annotated_daily_chart(daily, uploads, color, ad_heavy=False, paid=None):
     # upload markers
     up_idx = [i for i, d in enumerate(xd) if uploads.get(d.strftime("%Y-%m-%d"))]
     if up_idx:
-        ax.scatter([xd[i] for i in up_idx], [y[i] for i in up_idx], s=16, color="#8B1A1A",
+        ax.scatter([xd[i] for i in up_idx], [y[i] for i in up_idx], s=16, color="#C43A1D",
                    zorder=5, label="Upload day")
         ax.legend(loc="upper right", fontsize=7, frameon=False)
     peaks, dips = _peaks_dips(y)
@@ -604,13 +609,13 @@ def _annotated_daily_chart(daily, uploads, color, ad_heavy=False, paid=None):
     for i in peaks:
         ax.annotate(f"{xd[i]:%d %b} · {_cause(xd[i], uploads, ad_heavy, paid)}", (xd[i], y[i]),
                     xytext=(0, 9), textcoords="offset points", ha="center", fontsize=6.5,
-                    color="#8B1A1A", fontweight="bold")
+                    color="#C43A1D", fontweight="bold")
     for n, i in enumerate(dips):
         ax.annotate(f"{xd[i]:%d %b} dip · {_cause(xd[i], uploads, ad_heavy, paid, dip=True)}", (xd[i], y[i]),
                     xytext=(0, -12 - 9 * n), textcoords="offset points", ha="center", fontsize=6.5, color="#555555")
     ax.set_ylim(bottom=0, top=y.max() + span * 0.22)
     ax.set_title("Daily views — uploads marked, peaks and dips labelled", loc="left", fontsize=10,
-                 color="#1D318A", fontweight="bold")
+                 color="#112A8C", fontweight="bold")
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
     ax.spines["left"].set_color("#cccccc")
@@ -650,12 +655,12 @@ def _yearly_chart(y):
     x = pd.to_datetime(y["month"])
     hrs = y["watch_hours"]
     top3 = set(hrs.nlargest(3).index)
-    peak_c = RED if _DIAG else ACCENT
+    peak_c = ACCENT
     colors = [[c / 255 for c in (peak_c if i in top3 else NAVY)] for i in y.index]
     fig, ax = plt.subplots(figsize=(8, 2.8), dpi=160)
     ax.bar(x.dt.strftime("%b %y"), hrs, color=colors, width=0.7)
     ax.set_title("Monthly watch time (hours) — peak months highlighted", loc="left", fontsize=10,
-                 color="#1D318A", fontweight="bold")
+                 color="#112A8C", fontweight="bold")
     for sp in ("top", "right"):
         ax.spines[sp].set_visible(False)
     ax.spines["left"].set_color("#cccccc")
@@ -790,7 +795,7 @@ def _actions(pdf, data):
     pdf.ln(2)
     for i, a in enumerate(overall, 1):
         y = pdf.get_y()
-        pdf.set_fill_color(*ACCENT)
+        pdf.set_fill_color(*RED)
         pdf.set_text_color(255, 255, 255)
         pdf.set_font("Noto", "B", 10)
         pdf.rect(pdf.l_margin, y, 7, 7, style="F")
@@ -839,7 +844,7 @@ def _video_strategy(pdf, data):
         if pdf.get_y() > 210:
             pdf.add_page()
         pdf.set_font("Noto", "B", 11)
-        pdf.set_text_color(*ACCENT)
+        pdf.set_text_color(*RED)
         pdf.cell(0, 7, label, new_x="LMARGIN", new_y="NEXT")
         pdf.ln(1)
         _strip(pdf, "Top 10 of all time", grp.get("all_time", []), "Lifetime views")
@@ -1008,7 +1013,7 @@ def _summary(pdf, data, start, end, voice, pitch=False):
             pdf.add_page()
         y = pdf.get_y()
         pdf.set_font("Noto", "B", 9)
-        pdf.set_text_color(*ACCENT)
+        pdf.set_text_color(*RED)
         pdf.set_xy(pdf.l_margin, y)
         pdf.multi_cell(w_label, 5, label, new_x="RIGHT", new_y="TOP")
         y_label = pdf.get_y()
@@ -1690,7 +1695,7 @@ def _sec_cta(pdf, data, contact_email, booking_link):
     pdf.rect(pdf.l_margin, y, full, 54, style="F")
     pdf.set_xy(pdf.l_margin + 6, y + 5)
     pdf.set_font("Noto", "B", 8)
-    pdf.set_text_color(238, 196, 198)
+    pdf.set_text_color(143, 220, 255)
     pdf.cell(0, 5, "10 · TALK TO AN EXPERT", new_x="LMARGIN", new_y="NEXT")
     pdf.set_x(pdf.l_margin + 6)
     pdf.set_font("Noto", "B", 15)
@@ -1729,7 +1734,7 @@ def _brand_fit(pdf, data, brand):
     who = brand.strip() if brand and brand.strip() else "your brand"
     verdict = bf.get("verdict") or "Partial fit"
     vcolor = {"strong fit": (31, 138, 76), "partial fit": (201, 148, 33),
-              "not a fit": (198, 40, 40)}.get(verdict.lower(), (201, 148, 33))
+              "not a fit": (179, 38, 30)}.get(verdict.lower(), (201, 148, 33))
     _section(pdf, f"Is this channel right for {who}?")
     full = pdf.w - pdf.l_margin - pdf.r_margin
     y = pdf.get_y()
@@ -1873,21 +1878,25 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
     pdf.footer_text = (f"Ping Network · {title} · YouTube Analytics data, read-only access granted by the channel owner")
     pdf.add_page()
 
-    # ---- header band (red for diagnosis, navy for the brand pitch)
-    band, stripe = (RED_DEEP, RED) if not pitch else (NAVY, ACCENT)
-    pdf.set_fill_color(*band)
+    # ---- cover band
+    pdf.set_fill_color(*BLUE)
     pdf.rect(0, 0, pdf.w, 44, style="F")
-    pdf.set_fill_color(*stripe)
+    pdf.set_fill_color(*ACCENT)
     pdf.rect(0, 44, pdf.w, 1.4, style="F")
+    if LOGO.is_file():
+        pdf.set_fill_color(255, 255, 255)
+        pdf.rect(pdf.w - 15 - 32, 11, 32, 16, style="F", round_corners=True, corner_radius=2.5)
+        pdf.image(str(LOGO), x=pdf.w - 15 - 32 + 4, y=13, w=24, h=12, keep_aspect_ratio=True)
     pdf.set_xy(15, 10)
     pdf.set_font("Noto", "B", 9)
-    pdf.set_text_color(255, 255, 255)
+    pdf.set_text_color(*DEEP)
     pdf.cell(0, 5, "PING NETWORK  ·  " + ("BRAND PITCH" if pitch else "CHANNEL DIAGNOSIS"),
              new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Noto", "B", 20)
-    pdf.cell(0, 11, _fit(pdf, title, pdf.w - 30), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(255, 255, 255)
+    pdf.cell(0, 11, _fit(pdf, title, pdf.w - 30 - 38), new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Noto", size=9)
-    pdf.set_text_color(210, 220, 235)
+    pdf.set_text_color(*DEEP)
     pdf.cell(0, 5, f"Period: {start:%d %b %Y} – {end:%d %b %Y}     Channel ID: {channel_id}",
              new_x="LMARGIN", new_y="NEXT")
     who = f"Prepared for {prepared_for} by {prepared_by}" if prepared_for else f"Prepared by {prepared_by}"
