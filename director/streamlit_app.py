@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import streamlit as st
+from cryptography.fernet import Fernet
 
 REPO = Path(__file__).resolve().parent.parent
 if str(REPO) not in sys.path:
@@ -54,7 +55,8 @@ def start(origin: str):
         "PING_INTEL_NO_ENV_FILE": "1", "DATA_DIR": data, "BASE_URL": origin, "REDIRECT_URI": origin, "INVITE_URL": f"{origin}/?invite=",
         "ADMIN_EMAILS": EMAIL, "DEV_LOGIN": "0",
         "GOOGLE_CLIENT_ID": secret("pitch", "google", "client_id"), "GOOGLE_CLIENT_SECRET": secret("pitch", "google", "client_secret"),
-        "TOKEN_ENCRYPTION_KEY": secret("pitch", "TOKEN_ENCRYPTION_KEY"),
+        # Storage here is wiped on restart anyway, so a fresh key each time loses nothing.
+        "TOKEN_ENCRYPTION_KEY": secret("pitch", "TOKEN_ENCRYPTION_KEY") or Fernet.generate_key().decode(),
         "YT_TRANSCRIPT_IO_TOKEN": secret("reupload", "YT_TRANSCRIPT_IO_TOKEN")})
     from web.server import main, store
     from web.server.engines import channels
