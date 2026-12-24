@@ -45,7 +45,8 @@ ANTHROPIC_MODEL = env("ANTHROPIC_MODEL") or None      # None = each engine's own
 GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID")
 GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET")
 ENCRYPTION_KEY = env("TOKEN_ENCRYPTION_KEY")
-REDIRECT_URI = f"{BASE_URL}/oauth/callback"           # register exactly this in Google Cloud
+REDIRECT_URI = env("REDIRECT_URI", f"{BASE_URL}/oauth/callback")   # register exactly this in Google Cloud
+INVITE_URL = env("INVITE_URL", f"{BASE_URL}/connect/")
 
 # Password-free sign-in for a developer's own machine. Ignored on any real address.
 DEV_LOGIN = env("DEV_LOGIN") == "1" and urlsplit(BASE_URL).hostname in ("localhost", "127.0.0.1")

@@ -1,6 +1,7 @@
 /* PING Intel front end. Plain JavaScript, no build step. All text from YouTube, AI or people goes in as text, never as HTML. */
 'use strict';
 const PREVIEW = window.PREVIEW || null;            // set only in the shareable preview, which has no server
+const STAGE = window.STAGE || null;                // set only inside the Streamlit version, which passes requests along
 const ROOT = document.documentElement.dataset.root || '';
 const main = document.getElementById('main');
 let me = { user: null, tools: {}, usage: {} };
@@ -36,6 +37,7 @@ let toastT;
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => t.className = '', 6000); }
 
 async function api(path, method = 'GET', body) {
+  if (STAGE) return STAGE.call(path, method, body);
   if (PREVIEW) throw new Error('This is a preview with sample data. This step works on the real site.');
   const form = body instanceof FormData;
   let r;
@@ -111,6 +113,7 @@ function frame(current) {
 }
 function signIn(cls = 'btn.go') {
   if (PREVIEW) return h('span.tag', null, 'Preview');
+  if (STAGE) return h('a.' + cls, { href: '#signin' }, 'Sign in');
   if (me.dev && !me.google) return act('Developer sign-in', async () => { await api('dev-login', 'POST'); await load(); route(); }, cls);
   return me.google ? h('a.' + cls, { href: `${ROOT}/oauth/login` }, 'Sign in with Google') : h('span.tag.mid', null, 'Sign-in not set up yet');
 }
@@ -224,7 +227,7 @@ function channelManager(list) {
     list.length ? h('ul.list', null, list.map(c => { const [cls, t] = STATUS[c.status] || ['', c.status]; return h('li.row', { style: 'justify-content:space-between' }, h('div', null, h('b', null, c.channel_title || c.channel_id), h('div.small.soft', null, [c.owner_email, c.note].filter(Boolean).join(', '))),
       h('div.row', null, h('span.tag.' + (cls || 'x'), null, t), sure('Remove', 'Press again to remove', async () => { await api('channels/' + encodeURIComponent(c.channel_id), 'DELETE'); route(); }))); })) : null,
     staff ? h('details', { open: !list.length }, h('summary', null, 'Invite a channel owner'), form, out)
-      : h('div', null, act('Connect my channel', async () => { location.href = (await api('channels/connect', 'POST')).url; }), h('p.small.soft', { style: 'margin-top:8px' }, 'You approve view-only access with Google. The Ping team can see this data too, so they can help you.')));
+      : h('div', null, act('Connect my channel', async () => toGoogle((await api('channels/connect', 'POST')).url)), h('p.small.soft', { style: 'margin-top:8px' }, 'You approve view-only access with Google. The Ping team can see this data too, so they can help you.')));
 }
 function copyBtn(label, text) { return act(label, async b => { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => b.textContent = label, 2000); } catch { throw new Error('Couldn\'t copy. Select the text and copy it by hand.'); } }, 'btn.small'); }
 
@@ -414,8 +417,20 @@ async function invitePage(token) {
   let d;
   try { d = await api('invite/' + encodeURIComponent(token)); } catch (e) { return show(h('div.wrap.body', null, h('p.note.err', null, e.message))); }
   show(h('div.head', null, h('div.wrap', null, h('h1', null, 'Connect your YouTube channel to Ping Network'), h('p', null, 'View-only access, which you can remove at any time.'))), h('div.wrap.body', null, h('div.cols', null,
-    h('div.stack', null, h('p', null, 'Channel: ', h('b', { style: 'overflow-wrap:anywhere' }, d.channel_id)), h('ol.num', null, ['Continue with the Google account that owns this channel.', 'If Google asks, pick this channel.', 'Tick all the boxes and press Allow.'].map(x => h('li', null, x))), h('div', null, act('Continue with Google', async () => { location.href = (await api('invite/' + encodeURIComponent(token), 'POST')).url; }, 'btn.go'))),
+    h('div.stack', null, h('p', null, 'Channel: ', h('b', { style: 'overflow-wrap:anywhere' }, d.channel_id)), h('ol.num', null, ['Continue with the Google account that owns this channel.', 'If Google asks, pick this channel.', 'Tick all the boxes and press Allow.'].map(x => h('li', null, x))), h('div', null, act('Continue with Google', async () => toGoogle((await api('invite/' + encodeURIComponent(token), 'POST')).url), 'btn.go'))),
     h('div.stack', null, h('h3', null, 'Ping will see'), h('p', null, `Views, watch time, subscribers, top videos, where viewers come from, their countries, age and gender${d.revenue ? ', and estimated revenue' : ''}.`), h('h3', null, 'Ping can\'t'), h('p', null, 'Upload, edit, delete, comment or change any setting.'), h('p', null, 'Remove access any time at ', h('a', { href: 'https://myaccount.google.com/permissions' }, 'myaccount.google.com/permissions'), '.')))));
+}
+
+/** Google's page can't open inside a frame, so the Streamlit version offers it as a link. */
+function toGoogle(url) {
+  if (!STAGE) { location.href = url; return; }
+  show(h('div.wrap.body', null, h('h2', null, 'One more step'), h('p', null, 'Google opens in a new tab. Finish there, and you can close this one.'), h('div', null, h('a.btn.go', { href: url, target: '_blank', rel: 'noopener' }, 'Open Google'))));
+}
+function passwordPage() {
+  const b = h('button.btn.go', { type: 'submit' }, 'Sign in');
+  show(h('div.head', null, h('div.wrap', null, h('h1', null, 'Sign in'), h('p', null, 'This test version uses one team password. The website version uses each person\'s Google account.'))),
+    h('div.wrap.body', null, h('form.stack', { style: 'max-width:420px', onsubmit: async e => { e.preventDefault(); b.disabled = true; try { await api('stage-login', 'POST', { password: e.target.password.value }); await load(); location.hash = 'home'; } catch (x) { toast(x.message); } finally { b.disabled = false; } } },
+      field('Team password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })), h('div', null, b))));
 }
 
 /* ---------- routing ---------- */
@@ -432,7 +447,8 @@ async function route() {
   document.title = `${(t || s)?.name || (id === 'admin' ? 'Admin' : 'Five tools for YouTube channels')} | PING Intel`;
   scrollTo(0, 0);
   try {
-    if (MESSAGES[id]) show(h('div.wrap.body', null, h('p.lead', null, MESSAGES[id]), id !== 'connected' && id !== 'invite-used' ? h('div', null, signIn()) : null));
+    if (STAGE && id === 'signin') passwordPage();
+    else if (MESSAGES[id]) show(h('div.wrap.body', null, h('p.lead', null, MESSAGES[id]), id !== 'connected' && id !== 'invite-used' ? h('div', null, signIn()) : null));
     else if (t) await toolPage(t);
     else if (s) await samplePage(s);
     else if (id.startsWith('job-') && me.user) await jobPage(id.slice(4));
@@ -441,7 +457,9 @@ async function route() {
   } catch (e) { show(h('div.wrap.body', null, h('p.note.err', null, e.message))); }
 }
 (async () => {
-  const notice = document.documentElement.dataset.notice, invite = location.pathname.match(/\/connect\/([\w-]+)$/);
+  const start = STAGE && await STAGE.ready;
+  const notice = start ? start.notice : document.documentElement.dataset.notice, invite = start ? start.invite && [0, start.invite] : location.pathname.match(/\/connect\/([\w-]+)$/);
+  if (start?.hash) location.hash = start.hash;
   try { await load(); } catch (e) { return show(h('div.wrap.body', null, h('p.note.err', null, e.message))); }
   if (invite) return invitePage(invite[1]);
   addEventListener('hashchange', route);

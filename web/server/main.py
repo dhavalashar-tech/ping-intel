@@ -354,7 +354,7 @@ def channel_invite(b: Invite, u=Depends(current_user)):
     if old and old["status"] == "connected":
         raise ToolError("This channel is already connected.")
     pitch_db.upsert_channel(cid, b.owner_email, u["email"], b.note)
-    return {"link": f"{S.BASE_URL}/connect/{pitch_db.create_invite(cid, b.revenue)}"}
+    return {"link": S.INVITE_URL + pitch_db.create_invite(cid, b.revenue)}
 
 
 @app.post("/api/channels/connect")

@@ -49,3 +49,7 @@ python -m pytest web/tests                            # fake Google, YouTube and
 python web/make_samples.py                            # rebuild the sample reports
 python web/make_preview.py                            # one-file preview with sample data
 ```
+
+## Streamlit version for showing the Director
+
+`director/streamlit_app.py` runs this same app inside Streamlit, with one team password instead of Google sign-in. On share.streamlit.io create an app from this repo, branch `web-suite`, main file `director/streamlit_app.py`. Paste the same Secrets as the existing `ping-intel` app. The password is `team_password` under `[suite]`. To connect real channels, also add the new app's exact address (no slash at the end) as a redirect address in Google Cloud. Reports and connected channels are lost when Streamlit restarts the app, so this is for demos only.

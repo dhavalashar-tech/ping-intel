@@ -1,0 +1,138 @@
+"""PING Intel on Streamlit, for showing the Director. Same screens and same code as the website version in web/.
+
+Streamlit only carries requests between the page and web/server, which runs inside this process.
+Storage here is temporary: Streamlit wipes saved reports and connected channels when the app restarts.
+"""
+import base64
+import hmac
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import streamlit as st
+
+REPO = Path(__file__).resolve().parent.parent
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+EMAIL = "demo@pingnetwork.in"
+
+st.set_page_config(page_title="PING Intel", page_icon=str(REPO / "web/static/ping-logo.png"), layout="wide", initial_sidebar_state="collapsed")
+st.html("""<style>
+[data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stDecoration"],[data-testid="stStatusWidget"],footer{display:none!important}
+.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:#fff!important;overflow:hidden!important}
+[data-testid="stMainBlockContainer"]{padding:0!important;max-width:none!important}[data-testid="stVerticalBlock"]{gap:0!important}
+iframe{height:100vh!important;height:100dvh!important;display:block;border:0}[data-stale="true"],.stElementContainer{opacity:1!important}
+</style>""")
+
+
+def secret(*path) -> str:
+    try:
+        v = st.secrets
+        for p in path:
+            v = v[p]
+        return str(v).strip()
+    except Exception:
+        return ""
+
+
+def password() -> str:
+    return secret("DEMO_PASSWORD") or secret("suite", "team_password")
+
+
+@st.cache_resource(show_spinner="Opening PING Intel")
+def start(origin: str):
+    """Once per server start. Takes the same Secrets as the existing suite, so they can be copied across."""
+    data = tempfile.mkdtemp(prefix="ping-intel-")
+    for name in ("YOUTUBE_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+        os.environ[name] = secret("shared", name) or secret(name)
+    os.environ.update({
+        "PING_INTEL_NO_ENV_FILE": "1", "DATA_DIR": data, "BASE_URL": origin, "REDIRECT_URI": origin, "INVITE_URL": f"{origin}/?invite=",
+        "ADMIN_EMAILS": EMAIL, "DEV_LOGIN": "0",
+        "GOOGLE_CLIENT_ID": secret("pitch", "google", "client_id"), "GOOGLE_CLIENT_SECRET": secret("pitch", "google", "client_secret"),
+        "TOKEN_ENCRYPTION_KEY": secret("pitch", "TOKEN_ENCRYPTION_KEY"),
+        "YT_TRANSCRIPT_IO_TOKEN": secret("reupload", "YT_TRANSCRIPT_IO_TOKEN")})
+    from web.server import main, store
+    from web.server.engines import channels
+    store.init()
+    channels.init()
+
+    page = Path(data) / "page"
+    shutil.copytree(REPO / "web/static", page)
+    shutil.copy(REPO / "director/stage.js", page)
+    html = (page / "index.html").read_text(encoding="utf-8").replace("{{ROOT}}", ".").replace("{{NOTICE}}", "")
+    (page / "index.html").write_text(html.replace('<script src="./app.js">', '<script src="./stage.js"></script>\n<script src="./app.js">'), encoding="utf-8")
+    return main.app, store, st.components.v1.declare_component("ping_intel", path=str(page))
+
+
+url = urlsplit(st.context.url or "http://localhost:8501")
+app, store, component = start(secret("APP_URL").rstrip("/") or f"{url.scheme}://{url.netloc}")
+ss = st.session_state
+
+
+def ask(path: str, method: str = "GET", **k):
+    from fastapi.testclient import TestClient
+    from web.server import auth
+    # Streamlit can't set cookies, so one fixed value stands in for "the browser that started this".
+    # An invite still only accepts the exact channel it was made for.
+    cookies = {auth.COOKIE: ss.get("token", ""), auth.BROWSER: "streamlit"}
+    c = TestClient(app, raise_server_exceptions=False, follow_redirects=False, cookies=cookies)
+    return c.request(method, path, headers={"x-ping-intel": "1"}, **k)
+
+
+def sign_in(given: str) -> dict:
+    if not password():
+        return {"status": 503, "json": {"detail": "No password is set in this app's Secrets yet."}}
+    if not hmac.compare_digest(given.encode(), password().encode()):
+        time.sleep(1.5)
+        return {"status": 401, "json": {"detail": "That password isn't right."}}
+    store.save_user(EMAIL, "Ping team", "", "pingnetwork.in")
+    ss.token = store.new_session(EMAIL)
+    return {"status": 200, "json": {"ok": True}}
+
+
+def answer(req: dict) -> dict:
+    path, method, body = str(req.get("path", "")), str(req.get("method", "GET")), req.get("body")
+    if path == "stage-login":
+        return sign_in(str((body or {}).get("password", "")))
+    if path == "logout":
+        store.end_session(ss.pop("token", ""))
+        return {"status": 200, "json": {"ok": True}}
+    k = {}
+    if isinstance(body, dict) and "__file" in body:
+        f = body["__file"]
+        k = {"data": {"label": f["label"]}, "files": {"file": (f["name"], f["text"].encode())}}
+    elif body is not None:
+        k = {"json": body}
+    r = ask("/api/" + path, method, **k)
+    if req.get("file") and r.status_code == 200:
+        name = re.search(r'filename="([^"]+)"', r.headers.get("content-disposition", ""))
+        return {"status": 200, "file": base64.b64encode(r.content).decode(), "type": r.headers["content-type"], "name": name[1] if name else "report"}
+    try:
+        return {"status": r.status_code, "json": r.json()}
+    except ValueError:
+        return {"status": 500, "json": {"detail": "Something went wrong. Please try again."}}
+
+
+if "start" not in ss:
+    q = st.query_params
+    ss.start = {"hash": "", "notice": "", "invite": q.get("invite", "")}
+    if q.get("state"):                                     # back from Google's consent screen
+        r = ask("/oauth/callback", params={x: q.get(x, "") for x in ("state", "code", "error")})
+        if r.status_code == 303:
+            ss.start["hash"] = r.headers["location"].split("#")[-1]
+        else:
+            m = re.search(r'data-notice="([^"]*)"', r.text)
+            import html
+            ss.start["notice"] = html.unescape(m[1]) if m and m[1] else "Google sign-in didn't finish. Please try again."
+        st.query_params.clear()
+
+req = component(start=ss.start, reply=ss.get("reply"), key="ping_intel", default=None, height=900)
+if req and req["id"] != ss.get("last"):
+    ss.last = req["id"]
+    ss.reply = {"id": req["id"], **answer(req)}
+    st.rerun()
