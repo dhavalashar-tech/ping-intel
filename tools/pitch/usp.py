@@ -3,6 +3,7 @@ import datetime as dt
 import json
 
 import pandas as pd
+from googleapiclient.errors import HttpError
 
 from tools.pitch import voice
 from tools.pitch import youtube_data as yd
@@ -15,7 +16,11 @@ def lifetime_data(creds, channel_id, channel_info):
     created = (channel_info or {}).get("snippet", {}).get("publishedAt", "")[:10] or "2006-01-01"
     start, end = max(created, "2006-01-01"), dt.date.today().isoformat()
     out = {"since": start}
-    top = yd.run_report(creds, start, end, METRICS, dimensions="video", sort="-views", max_results=50)
+    # 200 rather than 50, so a channel led by one format still has ten of the other
+    try:
+        top = yd.run_report(creds, start, end, METRICS, dimensions="video", sort="-views", max_results=200)
+    except HttpError:
+        top = yd.run_report(creds, start, end, METRICS, dimensions="video", sort="-views", max_results=50)
     if not top.empty:
         det = yd.video_details(creds, top["video"].tolist())
         top.insert(1, "title", top["video"].map(lambda v: det.get(v, {}).get("title", v)))
@@ -39,7 +44,7 @@ def lifetime_data(creds, channel_id, channel_info):
 
 
 def _prompt(title, stats, life):
-    top = life["top"]
+    top = life["top"].head(50)
     rows = "\n".join(
         f'{i + 1}. "{r["title"]}" | {r["format"]} | {int(r["length"] or 0)}s | posted {r["published"]} | '
         f'views={int(r["views"])} | viewed={r["averageViewPercentage"]:.0f}% | engagement={r["engagement_rate"]}% | '

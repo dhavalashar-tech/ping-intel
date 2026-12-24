@@ -277,6 +277,88 @@
    48374
   ]
  ],
+ "voices": {
+  "Long-form videos": {
+   "summary": "Viewers thank the channel for food they can really make on a weekday. Many cook in small or shared kitchens and ask for exact pots, quantities and swaps.",
+   "sentiment": {
+    "positive": 71,
+    "neutral": 21,
+    "negative": 8
+   },
+   "themes": [
+    {
+     "theme": "It worked first time",
+     "share_pct": 31,
+     "summary": "Viewers report back after cooking.",
+     "example": "Made this in my PG kitchen, everyone asked for more."
+    },
+    {
+     "theme": "Which pot is that?",
+     "share_pct": 18,
+     "summary": "Repeated questions about cookware.",
+     "example": "Please share the link for the kadhai."
+    },
+    {
+     "theme": "Swaps for missing ingredients",
+     "share_pct": 14,
+     "summary": "Asks for replacements.",
+     "example": "What if I don't have kasuri methi?"
+    }
+   ],
+   "questions": [
+    "Which kadhai is this?",
+    "Can I halve the quantity?",
+    "How long does it keep in the fridge?"
+   ],
+   "content_requests": [
+    "More dabba plans",
+    "Millet rotis",
+    "Diabetic friendly lunches"
+   ],
+   "complaints": [
+    "Music is loud in some Shorts"
+   ],
+   "brand_signals": [
+    "Kadhai and tawa: viewers ask for links",
+    "Lunch boxes: asked under the dabba plan",
+    "Ready masalas: which brand is used"
+   ],
+   "stats": {
+    "comments_read": 642,
+    "videos": 10,
+    "unanswered": 488,
+    "reply_rate": 24
+   }
+  }
+ },
+ "lists": {},
+ "advice": null,
+ "traffic": [
+  [
+   "Shorts feed",
+   38
+  ],
+  [
+   "YouTube search",
+   24
+  ],
+  [
+   "Suggested videos",
+   19
+  ],
+  [
+   "Browse features (home, subscriptions)",
+   13
+  ],
+  [
+   "External websites & apps",
+   4
+  ],
+  [
+   "Playlists",
+   2
+  ]
+ ],
  "notes": [],
  "sample": true
 }

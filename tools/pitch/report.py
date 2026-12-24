@@ -520,11 +520,36 @@ def _uploads_by_day(data):
     return out
 
 
-def _cause(day, uploads, ad_heavy=False):
-    """Short cause tag for a peak/dip, per the brief's logic: upload that day or the day before,
-    else a festival/season, else — when the channel's traffic is mostly paid — a likely ad push,
-    otherwise 'No clear cause'."""
+def _paid_share(data):
+    """Share of the period's views that came from YouTube ads."""
+    t = data.get("traffic")
+    if t is None or getattr(t, "empty", True):
+        return 0.0
+    return float(t[t.iloc[:, 0].astype(str) == "ADVERTISING"]["views"].sum() / (t["views"].sum() or 1))
+
+
+def _paid_by_day(data):
+    """{day: share of that day's views that came from ads}, from YouTube's own daily traffic sources."""
+    t = data.get("traffic_daily")
+    if t is None or getattr(t, "empty", True):
+        return {}
+    total = t.groupby("day")["views"].sum()
+    ads = t[t["insightTrafficSourceType"].astype(str) == "ADVERTISING"].groupby("day")["views"].sum()
+    return {str(d)[:10]: float(ads.get(d, 0)) / v for d, v in total.items() if v}
+
+
+def _cause(day, uploads, ad_heavy=False, paid=None, dip=False):
+    """Short cause tag for a peak/dip. Ads come first, because we can see them in the daily numbers; then an upload
+    that day or the day before; then a festival. Without daily numbers, ads are only called likely."""
     d = pd.Timestamp(day)
+    share = (paid or {}).get(d.strftime("%Y-%m-%d"))
+    if dip:
+        if share is not None:
+            usual = sum(paid.values()) / len(paid)
+            return f"few ad views ({share:.0%} of views)" if usual - share >= .15 else "No clear cause"
+        return "likely an ad pause" if ad_heavy else "No clear cause"
+    if share is not None and share >= .5:
+        return f"ads ({share:.0%} of views)"
     for off in (0, -1):
         key = (d + pd.Timedelta(days=off)).strftime("%Y-%m-%d")
         if uploads.get(key):
@@ -533,7 +558,7 @@ def _cause(day, uploads, ad_heavy=False):
     fest = _festival(day)
     if fest:
         return fest
-    return "likely ad push" if ad_heavy else "No clear cause"
+    return "likely ad push" if ad_heavy and share is None else "No clear cause"
 
 
 def _peaks_dips(y):
@@ -560,7 +585,7 @@ def _peaks_dips(y):
     return peaks, dips
 
 
-def _annotated_daily_chart(daily, uploads, color, ad_heavy=False):
+def _annotated_daily_chart(daily, uploads, color, ad_heavy=False, paid=None):
     x = pd.to_datetime(daily["day"])
     y = daily["views"].astype(float).reset_index(drop=True)
     xd = x.reset_index(drop=True)
@@ -577,11 +602,11 @@ def _annotated_daily_chart(daily, uploads, color, ad_heavy=False):
     peaks, dips = _peaks_dips(y)
     span = (y.max() - y.min()) or 1
     for i in peaks:
-        ax.annotate(f"{xd[i]:%d %b} · {_cause(xd[i], uploads, ad_heavy)}", (xd[i], y[i]),
+        ax.annotate(f"{xd[i]:%d %b} · {_cause(xd[i], uploads, ad_heavy, paid)}", (xd[i], y[i]),
                     xytext=(0, 9), textcoords="offset points", ha="center", fontsize=6.5,
                     color="#8B1A1A", fontweight="bold")
     for n, i in enumerate(dips):
-        ax.annotate(f"{xd[i]:%d %b} dip · {_cause(xd[i], uploads, ad_heavy)}", (xd[i], y[i]),
+        ax.annotate(f"{xd[i]:%d %b} dip · {_cause(xd[i], uploads, ad_heavy, paid, dip=True)}", (xd[i], y[i]),
                     xytext=(0, -12 - 9 * n), textcoords="offset points", ha="center", fontsize=6.5, color="#555555")
     ax.set_ylim(bottom=0, top=y.max() + span * 0.22)
     ax.set_title("Daily views — uploads marked, peaks and dips labelled", loc="left", fontsize=10,
@@ -1366,17 +1391,17 @@ def _sec_format(pdf, data, label, num):
         pdf.ln(1)
     period_titles = {v["title"] for v in top_period}
     all_titles = {v["title"] for v in all_time}
-    _heading(pdf, "Top 10 of all time", RED)
+    _heading(pdf, f"Top {len(all_time)} of all time" if all_time else "Top videos of all time", RED)
     _fmt_list_table(pdf, all_time, {t: "Also top this period" for t in all_titles & period_titles},
                     shorts, today, "Views")
     if pdf.get_y() > 215:
         pdf.add_page()
-    _heading(pdf, "Top 10 in this period", RED)
-    _fmt_list_table(pdf, top_period, {t: "Also all-time top 10" for t in period_titles & all_titles},
+    _heading(pdf, f"Top {len(top_period)} in this period" if top_period else "Top videos in this period", RED)
+    _fmt_list_table(pdf, top_period, {t: "Also an all-time top video" for t in period_titles & all_titles},
                     shorts, today, "Views (period)")
     if pdf.get_y() > 215:
         pdf.add_page()
-    _heading(pdf, f"Last 10 {label.lower()} uploads", RED)
+    _heading(pdf, f"Latest {'Shorts' if shorts else 'long-form'} uploads in this period", RED)
     _fmt_list_table(pdf, recent, {}, shorts, today, "Views")
     pdf.set_font("Noto", size=7.5)
     pdf.set_text_color(*GREY)
@@ -1399,33 +1424,34 @@ def _sec_loyalty(pdf, data):
                  "Do people keep watching, and do your subscribers show up?")
     tiles = []
     if "engaged" in lo:
-        tiles.append(("Kept watching", _n(lo["engaged"]), "Views past the first few seconds"))
+        tiles.append(("Kept watching", _n(lo["engaged"]), "Past the first seconds"))
         tiles.append(("% who kept watching", f"{lo['engaged_rate']:.0%}", "Didn't leave right away"))
     if "sub_views" in lo:
-        tiles.append(("Views from your subscribers", f"{lo['sub_views']:.0%}", "Audience that follows you"))
-        tiles.append(("Watch time from subscribers", f"{lo['sub_watch']:.0%}", "Of total watch time"))
+        tiles.append(("Subscriber views", f"{lo['sub_views']:.0%}", "Audience that follows you"))
+        tiles.append(("Subs' watch time", f"{lo['sub_watch']:.0%}", "Of total watch time"))
     _tiles(pdf, tiles, per_row=max(2, min(4, len(tiles))))
     if pdf.get_y() > 220:          # keep the full-width tile + commentary together on one page
         pdf.add_page()
     if "sub_avd" in lo:
         _tiles(pdf, [("Subscriber vs non-subscriber watch time",
-                      f"{_dur(lo['sub_avd'])} vs {_dur(lo['non_avd'])}", "Average time per view, side by side")],
+                      f"{_dur(lo['sub_avd'])} vs {_dur(lo['non_avd'])}", "YouTube's own average view duration. It counts views differently from the watch-per-view table under Where viewers come from.")],
                per_row=1)
     block = _diag(data, "loyalty")
     if not block.get("tells"):
         tells = []
         if "engaged" in lo:
-            tells.append(f"{1 - lo['engaged_rate']:.0%} of views stop in the first few seconds — most are ad views, "
-                         "where people did not choose the video.")
+            ads = _paid_share(data)
+            tells.append(f"{1 - lo['engaged_rate']:.0%} of views stop in the first few seconds."
+                         + (f" Ads bring {ads:.0%} of views, and people did not choose those videos." if ads >= .3 else ""))
         if "sub_views" in lo:
             tells.append(f"Subscribers bring only {lo['sub_views']:.0%} of views: they are not seeing or not clicking "
-                         "new uploads.")
+                         "new uploads." if lo["sub_views"] < .1 else f"Subscribers bring {lo['sub_views']:.0%} of views.")
             if lo.get("sub_avd", 0) > lo.get("non_avd", 0):
                 tells.append(f"When subscribers do watch, they stay longer ({_dur(lo['sub_avd'])} vs "
                              f"{_dur(lo['non_avd'])} per view). They are the most valuable viewers.")
         block = {"tells": tells,
                  "actions": ["Post a Community post with every new upload to reach subscribers directly.",
-                             "Add an end screen and pinned comment linking each Short to its full long-form recipe.",
+                             "Add an end screen and pinned comment linking each Short to its full video.",
                              "Reply to comments on long-form videos, where the loyal viewers are."]}
     _ta(pdf, block)
 
@@ -1436,6 +1462,8 @@ def _sec_trends(pdf, data):
     y = data.get("yearly")
     if (daily is None or daily.empty) and (y is None or y.empty):
         return
+    if pdf.get_y() > 180:          # keep the heading with its chart
+        pdf.add_page()
     _num_section(pdf, 7, "Trends", "Each graph marks uploads and labels its biggest peaks and dips.")
     tr = data.get("traffic")
     ad_heavy = False
@@ -1447,20 +1475,21 @@ def _sec_trends(pdf, data):
         _heading(pdf, "Daily views")
         pdf.ln(1)
         uploads = _uploads_by_day(data)
-        pdf.image(_annotated_daily_chart(daily, uploads, CHART_BLUE, ad_heavy), w=pdf.w - 30)
+        paid = _paid_by_day(data)
+        pdf.image(_annotated_daily_chart(daily, uploads, CHART_BLUE, ad_heavy, paid), w=pdf.w - 30)
         pdf.ln(1)
         block = _diag(data, "trends_daily")
         if not block.get("tells"):
             yv = daily["views"].astype(float).reset_index(drop=True)
             xd = pd.to_datetime(daily["day"]).reset_index(drop=True)
             pk, dp = _peaks_dips(yv)
-            tells = [f"Biggest peak: {_n(yv[pk[0]])} views on {xd[pk[0]]:%d %b} — {_cause(xd[pk[0]], uploads, ad_heavy)}."]
+            tells = [f"Biggest peak: {_n(yv[pk[0]])} views on {xd[pk[0]]:%d %b} — {_cause(xd[pk[0]], uploads, ad_heavy, paid)}."]
             if len(pk) > 1:
-                tells.append(f"Next peak: {_n(yv[pk[1]])} on {xd[pk[1]]:%d %b} — {_cause(xd[pk[1]], uploads, ad_heavy)}.")
+                tells.append(f"Next peak: {_n(yv[pk[1]])} on {xd[pk[1]]:%d %b} — {_cause(xd[pk[1]], uploads, ad_heavy, paid)}.")
             if dp:
-                tells.append(f"Sharpest dip: {_n(yv[dp[0]])} on {xd[dp[0]]:%d %b} — {_cause(xd[dp[0]], uploads, ad_heavy)}.")
+                tells.append(f"Sharpest dip: {_n(yv[dp[0]])} on {xd[dp[0]]:%d %b} — {_cause(xd[dp[0]], uploads, ad_heavy, paid, dip=True)}.")
             block = {"tells": tells,
-                     "actions": ["Publish the next long-form recipe the day after a peak, when reach is highest.",
+                     "actions": ["Publish the next long video the day after a peak, when reach is highest.",
                                  "If a peak has no upload behind it, check whether an ad push drove it and for how long."]}
         _ta(pdf, block)
     if y is not None and not y.empty:
@@ -1483,10 +1512,10 @@ def _sec_trends(pdf, data):
             tops = _month_top_videos(data, [m.to_period("M") for m in months[top.index]])
             for m, vids in tops.items():
                 if vids:
-                    tells.append(f"Drove {m.strftime('%b %Y')}: " + "; ".join(vids[:2]) + ".")
+                    tells.append(f"Among the uploads of {m.strftime('%b %Y')}: " + "; ".join(vids[:2]) + ".")
             block = {"tells": tells,
-                     "actions": ["Schedule winter and festival recipes through the peak months.",
-                                 "Plan cool summer recipes in advance to soften the quiet months.",
+                     "actions": [f"Keep the strongest video ideas for {months[top.index[0]]:%B} and the other peak months.",
+                                 f"Plan extra uploads for {months[low_i]:%B}, the quietest month.",
                                  "Pitch brand deals for the channel's peak season."]}
         _ta(pdf, block)
 
@@ -1511,11 +1540,17 @@ def _sec_traffic(pdf, data):
         rows.append((name, _n(v), f"{v / total:.1%}", _n(m / 60), apv))
     _table(pdf, ["Source", "Views", "Share", "Watch hrs", "Avg watch / view"], rows[:10],
            [full * .40, full * .14, full * .12, full * .14, full * .20], ["L", "R", "R", "R", "R"])
+    ads = _paid_share(data)
+    tells = ["Avg watch per view shows which sources bring real viewers and which bring quick taps."]
+    if ads >= .1:
+        paid = tr[tr.iloc[:, 0].astype(str) == "ADVERTISING"].iloc[0]
+        rest = tr[tr.iloc[:, 0].astype(str) != "ADVERTISING"]
+        tells.append(f"Ads bring {ads:.0%} of views but {paid['estimatedMinutesWatched'] / (tr['estimatedMinutesWatched'].sum() or 1):.0%} "
+                     f"of watch time. Without ads there were {_n(rest['views'].sum())} views.")
     _ta(pdf, _diag(data, "traffic") or {
-        "tells": ["Avg watch per view shows which sources bring real viewers and which bring quick taps.",
-                  "Search traffic is free and lasting; ads buy reach, not watch time."],
-        "actions": ["Put the dish name first in every title, in English and Hindi or Marathi, to grow search.",
-                    "Review ad targeting if the paid avg-watch-per-view is only a few seconds.",
+        "tells": tells,
+        "actions": ["Put the words people search for at the start of every title.",
+                    *(["Review ad targeting if the paid avg watch per view is only a few seconds."] if ads >= .1 else []),
                     "Build playlists and end screens so viewers move from one video to the next."]})
 
 
@@ -1570,12 +1605,19 @@ def _sec_audience(pdf, data):
         _heading(pdf, "Age and gender")
         _table(pdf, ["Age group"] + [labels[g] for g in genders] + ["Total"], rows,
                [full / n] * n, ["L"] + ["R"] * (n - 1))
-    _ta(pdf, _diag(data, "audience") or {
-        "tells": ["The core audience is women home cooks aged 25-44 — the group brands look for.",
-                  "City views can concentrate where ads run, not where the strongest content is."],
-        "actions": ["Test Hindi voice-over or subtitles for the largest-region audience.",
-                    "Keep regional recipes for the loyal long-form viewers.",
-                    "Pitch brands as 'women home cooks, 25-44', with the top two regions named."]})
+    tells, actions = [], []
+    if demo is not None and not demo.empty:
+        g = demo.groupby(demo["gender"].astype(str).str.lower())["viewerPercentage"].sum()
+        a = demo.groupby("ageGroup")["viewerPercentage"].sum().nlargest(2)
+        who = "women" if g.get("female", 0) >= g.get("male", 0) else "men"
+        ages = " and ".join(_age(x) for x in sorted(a.index))
+        tells.append(f"The core audience is {who} ({g.max():.0f}% of viewers), and {a.sum():.0f}% of viewers are aged {ages}.")
+        actions.append(f"Tell brands who is watching in one line: mostly {who}, aged {ages}, with the top two regions named.")
+    if cities is not None and not cities.empty:
+        if _paid_share(data) >= .3:
+            tells.append("City views can concentrate where ads run, not where the strongest content is.")
+        actions.append("Check that the language and subtitles suit the largest region.")
+    _ta(pdf, _diag(data, "audience") or {"tells": tells, "actions": actions})
 
 
 # ---- Section 9: Key takeaways -----------------------------------------------------------------

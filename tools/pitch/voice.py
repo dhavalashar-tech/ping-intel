@@ -154,16 +154,23 @@ def _parse(text):
 
 
 def call_claude(prompt, api_key, model=None, max_tokens=4000):
-    resp = requests.post(
-        API_URL,
-        headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-        json={"model": model or DEFAULT_MODEL, "max_tokens": max_tokens,
-              "messages": [{"role": "user", "content": prompt}]},
-        timeout=240,
-    )
-    if resp.status_code != 200:
-        raise RuntimeError(f"Claude API error {resp.status_code}: {resp.text[:300]}")
-    return "".join(b.get("text", "") for b in resp.json().get("content", []) if b.get("type") == "text")
+    """max_tokens is the least room the answer needs. The model's own thinking counts towards the limit too, so a
+    small limit can cut the answer off half way: start with plenty, and try once more with double if it still was."""
+    room = max(max_tokens, 8000)
+    for room in (room, room * 2):
+        resp = requests.post(
+            API_URL,
+            headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+            json={"model": model or DEFAULT_MODEL, "max_tokens": room,
+                  "messages": [{"role": "user", "content": prompt}]},
+            timeout=400,
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(f"Claude API error {resp.status_code}: {resp.text[:300]}")
+        d = resp.json()
+        if d.get("stop_reason") != "max_tokens":
+            return "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
+    raise RuntimeError("Claude's answer was cut off")
 
 
 def analyse(comments, channel_title, api_key, model=None):

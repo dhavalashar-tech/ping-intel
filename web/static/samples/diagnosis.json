@@ -59,7 +59,7 @@
   ],
   [
    "Audience",
-   "Mostly women (63% in India), aged 25-34 and 35-44 (63% together). 80% of views come from India."
+   "Mostly women (63%), aged 25-34 and 35-44 (63% together). 80% of views come from India."
   ],
   [
    "Top cities",
@@ -278,6 +278,289 @@
   [
    "2026-11-28",
    48374
+  ]
+ ],
+ "voices": {
+  "Long-form videos": {
+   "summary": "Viewers thank the channel for food they can really make on a weekday. Many cook in small or shared kitchens and ask for exact pots, quantities and swaps.",
+   "sentiment": {
+    "positive": 71,
+    "neutral": 21,
+    "negative": 8
+   },
+   "themes": [
+    {
+     "theme": "It worked first time",
+     "share_pct": 31,
+     "summary": "Viewers report back after cooking.",
+     "example": "Made this in my PG kitchen, everyone asked for more."
+    },
+    {
+     "theme": "Which pot is that?",
+     "share_pct": 18,
+     "summary": "Repeated questions about cookware.",
+     "example": "Please share the link for the kadhai."
+    },
+    {
+     "theme": "Swaps for missing ingredients",
+     "share_pct": 14,
+     "summary": "Asks for replacements.",
+     "example": "What if I don't have kasuri methi?"
+    }
+   ],
+   "questions": [
+    "Which kadhai is this?",
+    "Can I halve the quantity?",
+    "How long does it keep in the fridge?"
+   ],
+   "content_requests": [
+    "More dabba plans",
+    "Millet rotis",
+    "Diabetic friendly lunches"
+   ],
+   "complaints": [
+    "Music is loud in some Shorts"
+   ],
+   "brand_signals": [
+    "Kadhai and tawa: viewers ask for links",
+    "Lunch boxes: asked under the dabba plan",
+    "Ready masalas: which brand is used"
+   ],
+   "stats": {
+    "comments_read": 642,
+    "videos": 10,
+    "unanswered": 488,
+    "reply_rate": 24
+   }
+  }
+ },
+ "lists": {
+  "Shorts": {
+   "top": [
+    {
+     "title": "Peel garlic in 20 seconds",
+     "views": 248000,
+     "pct_viewed": 0,
+     "engagement": 0.0,
+     "published": "",
+     "subs": 800,
+     "shares": 0,
+     "saves": 0
+    },
+    {
+     "title": "Chai that doesn't boil over",
+     "views": 131000,
+     "pct_viewed": 0,
+     "engagement": 0.0,
+     "published": "",
+     "subs": 422,
+     "shares": 0,
+     "saves": 0
+    },
+    {
+     "title": "Leftover rice cutlets",
+     "views": 74000,
+     "pct_viewed": 0,
+     "engagement": 0.0,
+     "published": "",
+     "subs": 238,
+     "shares": 0,
+     "saves": 0
+    },
+    {
+     "title": "Green chutney that stays green",
+     "views": 61000,
+     "pct_viewed": 0,
+     "engagement": 0.0,
+     "published": "",
+     "subs": 196,
+     "shares": 0,
+     "saves": 0
+    }
+   ],
+   "latest": [
+    {
+     "title": "Leftover rice cutlets",
+     "views": 74000,
+     "pct_viewed": 61,
+     "engagement": 5.5,
+     "published": "2026-11-23",
+     "subs": 224,
+     "shares": 822,
+     "saves": 0
+    },
+    {
+     "title": "Green chutney that stays green",
+     "views": 61000,
+     "pct_viewed": 66,
+     "engagement": 5.9,
+     "published": "2026-11-15",
+     "subs": 184,
+     "shares": 677,
+     "saves": 0
+    },
+    {
+     "title": "Chai that doesn't boil over",
+     "views": 131000,
+     "pct_viewed": 62,
+     "engagement": 5.8,
+     "published": "2026-11-07",
+     "subs": 396,
+     "shares": 1455,
+     "saves": 0
+    }
+   ]
+  },
+  "Long-form": {
+   "top": [
+    {
+     "title": "Dal makhani, slow cooked overnight",
+     "views": 164000,
+     "pct_viewed": 0,
+     "engagement": 0.0,
+     "published": "",
+     "subs": 529,
+     "shares": 0,
+     "saves": 0
+    },
+    {
+     "title": "One pot rajma for hostel kitchens",
+     "views": 121000,
+     "pct_viewed": 0,
+     "engagement": 0.0,
+     "published": "",
+     "subs": 390,
+     "shares": 0,
+     "saves": 0
+    },
+    {
+     "title": "Soft tawa naan without yeast",
+     "views": 98000,
+     "pct_viewed": 0,
+     "engagement": 0.0,
+     "published": "",
+     "subs": 316,
+     "shares": 0,
+     "saves": 0
+    },
+    {
+     "title": "Dabba plan: 5 lunches, one hour",
+     "views": 86000,
+     "pct_viewed": 0,
+     "engagement": 0.0,
+     "published": "",
+     "subs": 277,
+     "shares": 0,
+     "saves": 0
+    },
+    {
+     "title": "Kadhi that never splits",
+     "views": 52000,
+     "pct_viewed": 0,
+     "engagement": 0.0,
+     "published": "",
+     "subs": 167,
+     "shares": 0,
+     "saves": 0
+    }
+   ],
+   "latest": [
+    {
+     "title": "Dabba plan: 5 lunches, one hour",
+     "views": 86000,
+     "pct_viewed": 41,
+     "engagement": 5.0,
+     "published": "2026-11-26",
+     "subs": 260,
+     "shares": 955,
+     "saves": 0
+    },
+    {
+     "title": "Soft tawa naan without yeast",
+     "views": 98000,
+     "pct_viewed": 47,
+     "engagement": 5.2,
+     "published": "2026-11-20",
+     "subs": 296,
+     "shares": 1088,
+     "saves": 0
+    },
+    {
+     "title": "Kitchen tour after 3 years",
+     "views": 9400,
+     "pct_viewed": 22,
+     "engagement": 2.4,
+     "published": "2026-11-18",
+     "subs": 28,
+     "shares": 104,
+     "saves": 0
+    },
+    {
+     "title": "Kadhi that never splits",
+     "views": 52000,
+     "pct_viewed": 44,
+     "engagement": 4.6,
+     "published": "2026-11-12",
+     "subs": 157,
+     "shares": 577,
+     "saves": 0
+    },
+    {
+     "title": "My new mixer, first look",
+     "views": 11800,
+     "pct_viewed": 25,
+     "engagement": 2.9,
+     "published": "2026-11-10",
+     "subs": 35,
+     "shares": 131,
+     "saves": 0
+    }
+   ]
+  }
+ },
+ "advice": {
+  "Shorts": {
+   "analysis": "Quick fixes win every time: 'Peel garlic in 20 seconds' leads both all time and this month.",
+   "actions": [
+    "Post two quick-fix Shorts a week, each solving one kitchen problem.",
+    "Link each Short to the matching long recipe."
+   ]
+  },
+  "Long-form": {
+   "analysis": "Recipes and dabba plans work. 'Kitchen tour', 'My new mixer' and the Q&A together brought under 30,000 views.",
+   "actions": [
+    "Make the dabba plan a weekly series.",
+    "Move tours and Q&A to a live stream or Community posts."
+   ]
+  },
+  "overall_actions": [
+   "Turn the dabba plan into a weekly series."
+  ]
+ },
+ "traffic": [
+  [
+   "Shorts feed",
+   38
+  ],
+  [
+   "YouTube search",
+   24
+  ],
+  [
+   "Suggested videos",
+   19
+  ],
+  [
+   "Browse features (home, subscriptions)",
+   13
+  ],
+  [
+   "External websites & apps",
+   4
+  ],
+  [
+   "Playlists",
+   2
   ]
  ],
  "notes": [],

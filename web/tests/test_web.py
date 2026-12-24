@@ -252,7 +252,7 @@ def test_connect_then_pitch_and_diagnosis(server, monkeypatch):
         if metrics == "views,engagedViews":
             return d["engaged"]
         key = {None: "totals", "subscribedStatus": "subs_split", "day": "daily", "video": "videos", "creatorContentType": "formats", "insightTrafficSourceType": "traffic",
-               "country": "geo", "ageGroup,gender": "demo", "city,country": "cities", "month": "yearly"}[dimensions]
+               "country": "geo", "ageGroup,gender": "demo", "city,country": "cities", "month": "yearly", "day,insightTrafficSourceType": "traffic_daily"}[dimensions]
         return d[key].drop(columns=[x for x in ("title", "format", "length", "watch_hours") if key in ("videos", "yearly") and x in d[key]]).copy()
     monkeypatch.setattr(channels.yd, "run_report", rep)
     monkeypatch.setattr(channels.yd, "video_details", lambda cr, ids: {v: {"title": "Video " + v, "seconds": 30 if i % 2 else 600, "live": False, "published": "2026-11-10"} for i, v in enumerate(ids)})
@@ -327,3 +327,57 @@ def test_creator_connects_own_channel(server, monkeypatch):
     monkeypatch.setattr(channels.yd, "my_channels", lambda cr: [{"id": mine, "snippet": {"title": "Mine", "thumbnails": {}}}])
     r = c.get(f"/intel/oauth/callback?state={url.split('state=')[1].split('&')[0]}&code=x", follow_redirects=False)
     assert r.status_code == 303 and [x["channel_id"] for x in c.get("/intel/api/channels").json()["channels"]] == [mine]
+
+
+def test_long_ai_answers_are_not_lost(monkeypatch):
+    """The first real run lost three sections because small limits cut Claude's answer off."""
+    calls = []
+
+    class R:
+        status_code = 200
+
+        def __init__(self, stop):
+            self.stop = stop
+
+        def json(self):
+            return {"stop_reason": self.stop, "content": [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": "{}"}]}
+    stops = iter(["max_tokens", "end_turn"])
+    monkeypatch.setattr(channels.voice.requests, "post", lambda *a, json, **k: (calls.append(json["max_tokens"]), R(next(stops)))[1])
+    assert channels.voice.call_claude("p", "k", max_tokens=1800) == "{}" and calls == [8000, 16000]
+    monkeypatch.setattr(channels.voice.requests, "post", lambda *a, **k: R("max_tokens"))
+    with pytest.raises(RuntimeError) as e:
+        channels.voice.call_claude("p", "k")
+    assert "cut off" in channels.why(e.value)
+    assert "credits" in channels.why(RuntimeError("Claude API error 400: Your credit balance is too low"))
+
+
+def test_page_and_pdf_agree_and_ads_are_measured():
+    import datetime as dt
+    from tools.pitch import report
+    d = samples.channel_data()
+    d["demo_in"] = pd.DataFrame([{"ageGroup": "age25-34", "gender": "female", "viewerPercentage": 90.0}, {"ageGroup": "age25-34", "gender": "male", "viewerPercentage": 10.0}])
+    tiles = dict(channels.screen(d, samples.START, samples.END, "diagnosis", {}, {}, [])["tiles"])
+    assert tiles["Women viewers"] == "63%"                 # all viewers, as printed in the Diagnosis PDF
+    paid = {"2026-12-01": .7, "2026-12-02": .1, "2026-12-03": .8, "2026-12-04": .2}
+    up = {"2026-12-03": ["Dal"], "2026-12-04": ["Rice"]}
+    assert report._cause(dt.date(2026, 12, 3), up, True, paid) == "ads (80% of views)"
+    assert report._cause(dt.date(2026, 12, 4), up, True, paid) == "Upload: Rice"
+    assert "few ad views" in report._cause(dt.date(2026, 12, 2), {}, True, paid, dip=True)
+    assert report._cause(dt.date(2026, 12, 2), {}, True, None, dip=True) == "likely an ad pause"
+
+
+def pdf_text(raw):
+    import subprocess
+    return " ".join(subprocess.run(["pdftotext", "-", "-"], input=raw, capture_output=True, check=True).stdout.decode().split())
+
+
+def test_fixed_lines_fit_the_channel():
+    d = samples.channel_data()                              # no ads
+    t = pdf_text(channels.build(d, samples.START, samples.END, "diagnosis", {}, {}))
+    assert "ad targeting" not in t and "did not choose" not in t
+    d["demo"] = pd.DataFrame([{"ageGroup": "age18-24", "gender": "male", "viewerPercentage": 80.0}, {"ageGroup": "age25-34", "gender": "female", "viewerPercentage": 20.0}])
+    d["traffic"] = pd.DataFrame([{"insightTrafficSourceType": "ADVERTISING", "views": 800, "estimatedMinutesWatched": 100}, {"insightTrafficSourceType": "YT_SEARCH", "views": 200, "estimatedMinutesWatched": 300}])
+    t = pdf_text(channels.build(d, samples.START, samples.END, "diagnosis", {}, {}))
+    assert "Ads bring 80% of views but 25% of watch time" in t and "The core audience is men (80%" in t
+    for word in ("home cooks", "Marathi", "dish name", "winter and festival"):
+        assert word not in t

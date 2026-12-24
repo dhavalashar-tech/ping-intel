@@ -135,6 +135,7 @@ def channel_data():
         "videos": vids,
         "formats": F([{"creatorContentType": "SHORTS", "views": int(tv * .49), "estimatedMinutesWatched": int(mins * .11)}, {"creatorContentType": "VIDEO_ON_DEMAND", "views": int(tv * .51), "estimatedMinutesWatched": int(mins * .89)}]),
         "traffic": F([{"insightTrafficSourceType": s, "views": int(tv * p), "estimatedMinutesWatched": int(mins * p)} for s, p in (("SHORTS", .38), ("YT_SEARCH", .24), ("RELATED_VIDEO", .19), ("SUBSCRIBER", .13), ("EXT_URL", .04), ("PLAYLIST", .02))]),
+        "traffic_daily": F([{"day": d.isoformat(), "insightTrafficSourceType": s, "views": int(v * p)} for d, v in zip(days, views) for s, p in (("SHORTS", .6), ("YT_SEARCH", .4))]),
         "geo": F([{"country": c, "views": int(tv * p), "estimatedMinutesWatched": int(mins * p)} for c, p in (("IN", .78), ("AE", .09), ("US", .05), ("GB", .03), ("CA", .02))]),
         "demo": demo, "demo_in": demo.copy(),
         "cities": F([{"city": c, "country": k, "views": int(tv * .5 * p), "estimatedMinutesWatched": int(mins * .5 * p), "averageViewDuration": 140} for c, k, p in cities]),
@@ -167,7 +168,8 @@ def channel_samples():
     d["recent_decode"] = {"videos": [], "takeaways": ["Recipe uploads average about nine times the views of vlogs, the mixer video and the Q&A."],
                           "brand_takeaways": ["Viewers ask for the exact cookware used, mostly under one pot recipes."], "comments_read": 402}
     brand = {"brand": "Demo Cookware (sample)", "contact": "contact@pingnetwork.in"}
-    pitch = {**d, "brandfit": {"verdict": "Strong fit", "headline": "The viewers are already asking which pot is in the video.",
+    d["strategy_lists"] = advise.build_lists(d["lifetime"]["top"], d["videos"], d["recent"], START, END)
+    pitch = {**{k: v for k, v in d.items() if k != "strategy_lists"}, "brandfit": {"verdict": "Strong fit", "headline": "The viewers are already asking which pot is in the video.",
              "decoded": [{"metric": "63% of viewers are 25 to 44", "means": "The age when people set up and upgrade a kitchen."}, {"metric": "63% women, 37% men", "means": "Fits a home cookware buyer, with a real share of men who cook."},
                          {"metric": "Cookware questions are the second biggest comment theme", "means": "Interest is there before any ad runs."}],
              "reasons_for": ["Pots and tawas are on screen in every long video.", "One pot recipes show the product in use, not only in hand."],

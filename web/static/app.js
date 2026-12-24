@@ -33,7 +33,7 @@ const safe = u => /^(https:\/\/|data:image\/|samples\/)/.test(u || '') ? (u.star
 const watch = id => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
 const bullets = (a, cls = 'bul') => a && a.length ? h('ul.' + cls, null, a.map(x => h('li', null, x))) : null;
 const block = (title, ...kids) => kids.flat(9).some(k => k != null && k !== false) ? h('section.stack', null, h('h2', null, title), kids) : null;
-const notes = a => (a || []).map(n => h('p.note', null, n));
+const notes = a => a && a.length ? h('div.note', null, h('b', null, 'Missing from this report'), bullets(a)) : null;
 let toastT;
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => t.className = '', 6000); }
 
@@ -284,7 +284,8 @@ async function jobPage(id) {
     const t = tool(j.tool);
     frame(t.id);
     if (j.status === 'done') {
-      load();
+      await load();
+      if (mine !== poll) return;
       return show(head(t), h('div.wrap.body', null, title(j.result, j.has_pdf && h('a.btn.go', { href: `${ROOT}/api/jobs/${j.id}/pdf` }, 'Download PDF'), sure('Delete', 'Press again to delete', async () => { await api('jobs/' + j.id, 'DELETE'); location.hash = t.id; })), notes(j.result.notes), RENDER[t.id](j.result, j)));
     }
     if (j.status === 'failed') { await load(); return show(head(t), h('div.wrap.body', null, h('p.note.err', null, j.error), h('p', null, 'This run wasn\'t counted.'), h('div', null, h('a.btn', { href: '#' + t.id }, 'Try again')))); }
@@ -389,6 +390,8 @@ function caseForm(n, d, job) {
   return box;
 }
 
+const sub = (t, a) => a && a.length ? h('div', null, h('h3', null, t), bullets(a)) : null;
+const vids = (t, a) => a.length ? h('div', null, h('h3', { style: 'margin-bottom:6px' }, t), h('table', null, h('tbody', null, a.map(v => h('tr', null, h('td', null, v.title), h('td', { style: 'text-align:right;white-space:nowrap' }, num(v.views))))))) : null;
 function channelReport(d) {
   const top = Math.max(...d.daily.map(x => x[1]), 1), k = d.takeaways, b = d.brandfit, peak = d.daily.find(x => x[1] === top);
   const V = { 'strong fit': 'good', 'partial fit': 'mid', 'not a fit': 'bad' };
@@ -402,6 +405,15 @@ function channelReport(d) {
     d.tiles.length ? h('div.figs', null, d.tiles.map(([l, v]) => fig(v, l))) : null,
     d.daily.length ? h('section', null, h('h2', { style: 'margin-bottom:6px' }, 'Daily views'), h('p.soft', { style: 'margin-bottom:18px' }, `Highest: ${num(top)} on ${day(peak[0])}`), h('div.chart', { role: 'img', 'aria-label': `Daily views, highest ${num(top)} on ${day(peak[0])}` }, d.daily.map(x => h('i.' + (x[1] === top ? 'top' : 'x'), { style: `height:${100 * x[1] / top}%`, title: `${day(x[0])}: ${num(x[1])} views` }))), h('div.ends', null, h('span', null, day(d.daily[0][0])), h('span', null, day(d.daily.at(-1)[0])))) : null,
     d.points.length ? block('The channel in short', h('table', null, h('tbody', null, d.points.map(([a, t]) => h('tr', null, h('td', { style: 'width:30%' }, h('b', null, a)), h('td', null, t)))))) : null,
+    Object.entries(d.lists || {}).map(([f, l]) => (l.top.length || l.latest.length) && h('section.stack', null, h('h2', null, f),
+      (d.advice?.[f]?.analysis) && h('p', null, d.advice[f].analysis),
+      h('div.cols', null, vids('Most viewed in this period', l.top), vids('Latest uploads', l.latest)),
+      d.advice?.[f]?.actions?.length ? h('div', null, h('h3', null, 'What to do'), bullets(d.advice[f].actions)) : null)),
+    d.traffic?.length ? block('Where viewers come from', h('div', null, d.traffic.map(([n, p]) => h('div.bar', null, h('span', null, n), h('div.meter', null, h('i', { style: `width:${Math.max(1, p)}%` })), h('b', null, p + '%'))))) : null,
+    Object.entries(d.voices || {}).map(([f, v]) => h('section.stack', null, h('h2', null, `What viewers say: ${f}`), h('p', null, v.summary),
+      h('div.cols', null, h('div.stack', null, h('h3', null, v.stats ? `Mood in ${num(v.stats.comments_read)} comments` : 'Mood'), mood(v.sentiment), v.stats && h('p', null, `The channel replied to ${v.stats.reply_rate}% of them.`)),
+        h('div', null, (v.themes || []).slice(0, 4).map(t => h('div.theme', null, h('div.pc', null, t.share_pct + '%'), h('div', null, h('h3', null, t.theme), h('p', null, t.summary)))))),
+      h('div.cols', null, sub('Questions they ask', v.questions), sub('Videos they want', v.content_requests), sub('Complaints', v.complaints), sub('Products they mention', v.brand_signals)))),
     h('p.soft.small', null, 'The PDF has every table and chart. Source: YouTube Analytics; its numbers are estimates and can change for 2 to 3 days.')];
 }
 

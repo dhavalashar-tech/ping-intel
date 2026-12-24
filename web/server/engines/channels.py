@@ -107,9 +107,13 @@ def load(c, row: dict, start: dt.date, end: dt.date, revenue: bool, notes: list)
     safe("engaged", rep("views,engagedViews"))
     safe("subs_split", rep(vm + ",averageViewDuration", dimensions="subscribedStatus"))
     safe("daily", rep(vm + ",subscribersGained,subscribersLost", dimensions="day", sort="day"), "daily numbers")
-    safe("videos", rep(vm + ",averageViewDuration,likes,subscribersGained", dimensions="video", sort="-views", max_results=50), "top videos")
+    top = dict(dimensions="video", sort="-views")
+    safe("videos", rep(vm + ",averageViewDuration,likes,subscribersGained", **top, max_results=200))
+    if out["videos"].empty:
+        safe("videos", rep(vm + ",averageViewDuration,likes,subscribersGained", **top, max_results=50), "top videos")
     safe("formats", rep(vm, dimensions="creatorContentType", sort="-views"))
     safe("traffic", rep(vm, dimensions="insightTrafficSourceType", sort="-views"), "traffic sources")
+    safe("traffic_daily", rep("views", dimensions="day,insightTrafficSourceType", sort="day"))
     safe("geo", rep(vm, dimensions="country", sort="-views", max_results=25), "countries")
     safe("demo", rep("viewerPercentage", dimensions="ageGroup,gender"), "age and gender")
     safe("demo_in", rep("viewerPercentage", dimensions="ageGroup,gender", filters="country==IN"))
@@ -155,6 +159,19 @@ def _voices(c, row, data, key, model) -> dict:
     return out
 
 
+def why(e: Exception) -> str:
+    """The reason in words the team can act on. The full error is in the server log."""
+    code = re.match(r"Claude API error (\d+)", str(e))
+    if code:
+        return {"401": "the Claude key wasn't accepted", "429": "the Claude account hit its limit, try again in a few minutes", "529": "Claude was busy, try again in a few minutes"}.get(
+            code[1], "the Claude account has no credits left" if "credit balance" in str(e) else f"Claude answered with error {code[1]}")
+    if "cut off" in str(e):
+        return "Claude's answer was too long and got cut off"
+    if isinstance(e, HttpError):
+        return f"YouTube answered with error {e.resp.status}"
+    return "it couldn't be prepared this time"
+
+
 # ---------- the reports ----------
 def build(data: dict, start, end, mode: str, voices: dict, opts: dict) -> bytes:
     sections = None if opts.get("revenue") else [x for x in report.SECTION_KEYS if x != "Revenue"] + ["Channel at a glance", "Summary", "Video strategy", "Audience Voice"]
@@ -169,6 +186,8 @@ def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: l
     info = data.get("info") or {}
     sn, st = info.get("snippet", {}), info.get("statistics", {})
     pitch = mode == "pitch"
+    if not pitch:                       # the Diagnosis PDF uses all viewers, not only those in India: show the same figure
+        data = {k: v for k, v in data.items() if k != "demo_in"}
     tiles, points = report.safe_summary(data, start, end, voices or None, pitch)
     diag = data.get("diag") or {}
     daily = data.get("daily")
@@ -180,8 +199,21 @@ def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: l
         "start": start.isoformat(), "end": end.isoformat(), "tiles": tiles, "points": points, "brand": opts.get("brand", ""),
         "brandfit": data.get("brandfit"), "usp": data.get("usp"), "summary": diag.get("summary"), "takeaways": diag.get("key_takeaways"),
         "daily": [] if daily is None or daily.empty else [[str(d), int(v)] for d, v in zip(daily["day"], daily["views"])],
+        "voices": {k: {x: v.get(x) for x in ("summary", "sentiment", "themes", "questions", "content_requests", "complaints", "brand_signals", "stats")}
+                   for k, v in (voices or {}).items()},
+        "lists": {k: {"top": v["top_period"][:5], "latest": v["recent"][:5]} for k, v in (data.get("strategy_lists") or {}).items()},
+        "advice": data.get("advice"),
+        "traffic": _traffic(data.get("traffic")),
         "notes": notes,
     }
+
+
+def _traffic(t) -> list:
+    if t is None or t.empty:
+        return []
+    total = t["views"].sum() or 1
+    return [[report.TRAFFIC_NAMES.get(str(s), str(s).replace("_", " ").capitalize()), round(100 * v / total)]
+            for s, v in zip(t.iloc[:, 0], t["views"]) if v / total >= .01][:6]
 
 
 def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
@@ -203,7 +235,7 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
             except Exception as e:
                 import logging
                 logging.getLogger("ping_intel").warning("%s skipped: %r", label, e)
-                notes.append(f"{label} isn't in this report: it couldn't be prepared this time.")
+                notes.append(f"{label}: {why(e)}")
         try:
             say("Reading YouTube Analytics", .05)
             data = load(c, row, start, end, bool(opts.get("revenue")), notes)
@@ -212,7 +244,7 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
             say("Reading the last 12 months and lifetime bests", .2)
             for k, label, fn in (("yearly", "The 12-month trend", lambda: yearly(c)),
                                  ("lifetime", "Lifetime performance", lambda: usp.lifetime_data(c, cid, data["info"])),
-                                 ("recent", "The last 10 uploads", lambda: recent.performance(c, cid)),
+                                 ("recent", "The last 10 uploads", lambda: recent.performance(c, cid, 50)),
                                  ("reach", "Impressions and click-through rate", lambda: reach.fetch(c, start, end))):
                 v = part(label, fn)
                 if k == "reach":
