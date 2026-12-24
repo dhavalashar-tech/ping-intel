@@ -52,4 +52,22 @@ python web/make_preview.py                            # one-file preview with sa
 
 ## Streamlit version for showing the Director
 
-`director/streamlit_app.py` runs this same app inside Streamlit, with one team password instead of Google sign-in. On share.streamlit.io create an app from this repo, branch `web-suite`, main file `director/streamlit_app.py`. Secrets needed: `DEMO_PASSWORD`, `YOUTUBE_API_KEY`, `ANTHROPIC_API_KEY`, optionally `GEMINI_API_KEY`, and `client_id` and `client_secret` under `[pitch.google]` to connect channels. The old suite's Secrets layout also works. To connect real channels, also add the new app's exact address (no slash at the end) as a redirect address in Google Cloud. Reports and connected channels are lost when Streamlit restarts the app, so this is for demos only.
+`director/streamlit_app.py` runs this same app inside Streamlit. On share.streamlit.io create an app from this repo, branch `web-suite`, main file `director/streamlit_app.py`, Python 3.13, with these Secrets:
+
+```toml
+YOUTUBE_API_KEY = ""
+ANTHROPIC_API_KEY = ""
+ADMIN_EMAILS = "you@gmail.com"          # commas between several
+INVITED_EMAILS = "someone@gmail.com"    # who else may sign in
+# ACCESS = "open"                       # or let any Google account in, with creator limits
+# DEMO_PASSWORD = ""                    # optional shared backup password, signs in as admin
+
+[auth]
+redirect_uri = "https://YOUR-APP.streamlit.app/oauth2callback"
+cookie_secret = "a long random text"
+client_id = ""
+client_secret = ""
+server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+```
+
+In the Google Cloud OAuth client add two redirect addresses: `https://YOUR-APP.streamlit.app/oauth2callback` (signing in) and `https://YOUR-APP.streamlit.app` (connecting channels). Reports, usage counts, Admin page changes and connected channels are lost when Streamlit restarts the app, so this is for demos only.

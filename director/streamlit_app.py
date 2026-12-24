@@ -41,6 +41,10 @@ def secret(*path) -> str:
         return ""
 
 
+def google() -> bool:
+    return all(secret("auth", k) for k in ("client_id", "client_secret", "redirect_uri", "cookie_secret", "server_metadata_url"))
+
+
 def password() -> str:
     return secret("DEMO_PASSWORD") or secret("suite", "team_password")
 
@@ -53,8 +57,9 @@ def start(origin: str):
         os.environ[name] = secret("shared", name) or secret(name)
     os.environ.update({
         "PING_INTEL_NO_ENV_FILE": "1", "DATA_DIR": data, "BASE_URL": origin, "REDIRECT_URI": origin, "INVITE_URL": f"{origin}/?invite=",
-        "ADMIN_EMAILS": EMAIL, "DEV_LOGIN": "0",
-        "GOOGLE_CLIENT_ID": secret("pitch", "google", "client_id"), "GOOGLE_CLIENT_SECRET": secret("pitch", "google", "client_secret"),
+        "ADMIN_EMAILS": f"{EMAIL},{secret('ADMIN_EMAILS')}", "ACCESS": secret("ACCESS"), "INVITED_EMAILS": secret("INVITED_EMAILS"), "DEV_LOGIN": "0",
+        "GOOGLE_CLIENT_ID": secret("pitch", "google", "client_id") or secret("auth", "client_id"),
+        "GOOGLE_CLIENT_SECRET": secret("pitch", "google", "client_secret") or secret("auth", "client_secret"),
         # Storage here is wiped on restart anyway, so a fresh key each time loses nothing.
         "TOKEN_ENCRYPTION_KEY": secret("pitch", "TOKEN_ENCRYPTION_KEY") or Fernet.generate_key().decode(),
         "YT_TRANSCRIPT_IO_TOKEN": secret("reupload", "YT_TRANSCRIPT_IO_TOKEN")})
@@ -101,8 +106,16 @@ def answer(req: dict) -> dict:
     path, method, body = str(req.get("path", "")), str(req.get("method", "GET")), req.get("body")
     if path == "stage-login":
         return sign_in(str((body or {}).get("password", "")))
+    if path == "stage-google":
+        if not google():
+            return {"status": 503, "json": {"detail": "Google sign-in isn't set up in this app's Secrets yet."}}
+        st.login()                                         # Streamlit sends the whole tab to Google and keeps its own secure cookie
+        st.stop()
     if path == "logout":
         store.end_session(ss.pop("token", ""))
+        if google() and st.user.is_logged_in:
+            st.logout()
+            st.stop()
         return {"status": 200, "json": {"ok": True}}
     k = {}
     if isinstance(body, dict) and "__file" in body:
@@ -122,7 +135,16 @@ def answer(req: dict) -> dict:
 
 if "start" not in ss:
     q = st.query_params
-    ss.start = {"hash": "", "notice": "", "invite": q.get("invite", "")}
+    ss.start = {"hash": "", "notice": "", "invite": q.get("invite", ""), "ways": {"google": google(), "password": bool(password())}}
+    if google() and st.user.is_logged_in:
+        from web.server.auth import role_of
+        u = st.user.to_dict()
+        email, hd = str(u.get("email", "")).lower(), str(u.get("hd") or "")
+        if u.get("email_verified") is True and role_of(email, hd):
+            store.save_user(email, u.get("name") or "", u.get("picture") or "", hd)
+            ss.token = store.new_session(email)
+        else:
+            ss.start["hash"] = "no-access"
     if q.get("state"):                                     # back from Google's consent screen
         r = ask("/oauth/callback", params={x: q.get(x, "") for x in ("state", "code", "error")})
         if r.status_code == 303:

@@ -426,11 +426,17 @@ function toGoogle(url) {
   if (!STAGE) { location.href = url; return; }
   show(h('div.wrap.body', null, h('h2', null, 'One more step'), h('p', null, 'Google opens in a new tab. Finish there, and you can close this one.'), h('div', null, h('a.btn.go', { href: url, target: '_blank', rel: 'noopener' }, 'Open Google'))));
 }
-function passwordPage() {
-  const b = h('button.btn.go', { type: 'submit' }, 'Sign in');
-  show(h('div.head', null, h('div.wrap', null, h('h1', null, 'Sign in'), h('p', null, 'This test version uses one team password. The website version uses each person\'s Google account.'))),
-    h('div.wrap.body', null, h('form.stack', { style: 'max-width:420px', onsubmit: async e => { e.preventDefault(); b.disabled = true; try { await api('stage-login', 'POST', { password: e.target.password.value }); await load(); location.hash = 'home'; } catch (x) { toast(x.message); } finally { b.disabled = false; } } },
-      field('Team password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })), h('div', null, b))));
+/** Sign-in page of the Streamlit version: Google, a team password, or both, depending on its Secrets. */
+let ways = {};
+function stageSignIn() {
+  const b = h('button.btn' + (ways.google ? '' : '.go'), { type: 'submit' }, 'Sign in');
+  const form = h('form.stack', { onsubmit: async e => { e.preventDefault(); b.disabled = true; try { await api('stage-login', 'POST', { password: e.target.password.value }); await load(); location.hash = 'home'; } catch (x) { toast(x.message); } finally { b.disabled = false; } } },
+    field('Team password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })), h('div', null, b));
+  show(h('div.head', null, h('div.wrap', null, h('h1', null, 'Sign in'), h('p', null, 'Your reports and monthly limits are kept for your own account.'))),
+    h('div.wrap.body', null, h('div.stack', { style: 'max-width:440px' },
+      ways.google && [h('div', null, act('Sign in with Google', () => api('stage-google', 'POST'), 'btn.go')), h('p.small.soft', null, 'We get only your name, email and photo. Access to a YouTube channel is asked separately.')],
+      ways.password && (ways.google ? h('details', null, h('summary', null, 'Use the team password'), form) : form),
+      !ways.google && !ways.password && h('p.note', null, 'Sign-in isn\'t set up in this app\'s Secrets yet.'))));
 }
 
 /* ---------- routing ---------- */
@@ -447,7 +453,7 @@ async function route() {
   document.title = `${(t || s)?.name || (id === 'admin' ? 'Admin' : 'Five tools for YouTube channels')} | PING Intel`;
   scrollTo(0, 0);
   try {
-    if (STAGE && id === 'signin') passwordPage();
+    if (STAGE && id === 'signin') stageSignIn();
     else if (MESSAGES[id]) show(h('div.wrap.body', null, h('p.lead', null, MESSAGES[id]), id !== 'connected' && id !== 'invite-used' ? h('div', null, signIn()) : null));
     else if (t) await toolPage(t);
     else if (s) await samplePage(s);
@@ -458,6 +464,7 @@ async function route() {
 }
 (async () => {
   const start = STAGE && await STAGE.ready;
+  if (start) ways = start.ways;
   const notice = start ? start.notice : document.documentElement.dataset.notice, invite = start ? start.invite && [0, start.invite] : location.pathname.match(/\/connect\/([\w-]+)$/);
   if (start?.hash) location.hash = start.hash;
   try { await load(); } catch (e) { return show(h('div.wrap.body', null, h('p.note.err', null, e.message))); }

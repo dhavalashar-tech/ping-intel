@@ -83,7 +83,7 @@ def limits() -> dict:
 
 def access() -> dict:
     """mode: 'team' = Ping staff plus invited emails; 'open' = any Google account signs in as a creator."""
-    return {"mode": "team", "invited": [], **get_setting("access", {})}
+    return {"mode": S.ACCESS, "invited": S.INVITED_EMAILS, **get_setting("access", {})}
 
 
 # ---------- people and sessions ----------

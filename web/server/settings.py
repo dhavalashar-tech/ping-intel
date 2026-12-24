@@ -39,6 +39,9 @@ SECURE = BASE_URL.startswith("https://")
 DATA_DIR = Path(env("DATA_DIR", str(WEB / "data")))
 TEAM_DOMAIN = env("TEAM_DOMAIN", "pingnetwork.in").lower()
 ADMIN_EMAILS = {e.strip().lower() for e in env("ADMIN_EMAILS").split(",") if e.strip()}
+# Starting rule for who may sign in; the Admin page can change it. "team" = Ping staff and INVITED_EMAILS, "open" = any Google account.
+ACCESS = "open" if env("ACCESS").lower() == "open" else "team"
+INVITED_EMAILS = sorted({e.strip().lower() for e in env("INVITED_EMAILS").split(",") if "@" in e})
 RETENTION_DAYS = int(env("RETENTION_DAYS", "30"))
 ANTHROPIC_MODEL = env("ANTHROPIC_MODEL") or None      # None = each engine's own default
 
