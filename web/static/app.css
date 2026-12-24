@@ -41,12 +41,14 @@ details>summary{cursor:pointer;font-weight:600;color:var(--navy);padding:10px 0}
 .hero .btn:not(.go){background:transparent;border-color:#041247;color:#041247}.hero .btn:not(.go):hover{background:#ffffff40}
 .path{position:relative;margin-top:26px;padding-bottom:54px}
 .path svg.arc{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.path svg.arc path{fill:none;stroke:var(--sky);stroke-width:46;stroke-linecap:round;vector-effect:non-scaling-stroke}
-.path ol{position:relative;display:grid;grid-template-columns:repeat(5,1fr);gap:12px;height:330px}
+.path ol{position:relative;display:grid;grid-template-columns:repeat(5,1fr);gap:12px;min-height:330px}
 .path li{margin-top:var(--y)}.path a{display:block;text-decoration:none;color:#041247}
 .path .disc{display:grid;place-items:center;width:84px;height:84px;border-radius:50%;background:#fff;margin-bottom:32px;box-shadow:0 0 0 7px var(--navy);transition:box-shadow .15s}
 .path a:hover .disc,.path a:focus-visible .disc{box-shadow:0 0 0 7px var(--coral)}
 .path b{display:block;font-size:1.1rem;color:#fff;line-height:1.2;font-weight:700}.path span{font-size:.95rem;line-height:1.35;display:block;margin-top:4px;font-weight:500;max-width:24ch}
 .ic{width:40px;height:40px;fill:none;stroke:var(--navy);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ic .dot{fill:var(--coral);stroke:none}
+.path em{display:block;width:fit-content;font-style:normal;font-size:.88rem;font-weight:600;background:#fff;color:var(--navy);border-radius:99px;padding:3px 11px;margin-top:8px}.path em.out{background:var(--navy);color:#fff}.hero p.runs{margin:22px 0 0;max-width:none}.hero p.runs a{color:#041247;font-weight:700}
+.acts:has(.told){flex:0 1 460px}.told{flex:1 0 100%;max-width:52ch;font-size:.95rem;font-weight:500}
 .arc.tall{display:none}
 .tools{padding:64px 0}.tools h2{margin-bottom:22px;font-size:2rem}
 .tools article{display:grid;grid-template-columns:1.1fr 1.2fr 1.6fr auto;gap:14px 30px;padding:24px 0;border-top:2px solid var(--navy);align-items:start}

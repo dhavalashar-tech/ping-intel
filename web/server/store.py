@@ -26,6 +26,8 @@ CREATE INDEX IF NOT EXISTS jobs_i ON jobs (email, created);
 CREATE TABLE IF NOT EXISTS members (channel_id TEXT, email TEXT, PRIMARY KEY (channel_id, email));
 CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, job TEXT, email TEXT, title TEXT, copies INTEGER, emailed INTEGER,
   summary TEXT, csv TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS copies (job TEXT PRIMARY KEY, email TEXT, tool TEXT, title TEXT, channel_id TEXT, name TEXT, kind TEXT,
+  data BLOB, at REAL);
 """
 
 
@@ -62,6 +64,7 @@ def cleanup() -> None:
         c.execute("DELETE FROM sessions WHERE expires<?", (now,))
         c.execute("DELETE FROM oauth_states WHERE created<?", (now - 3600,))
         c.execute("DELETE FROM jobs WHERE created<?", (now - S.RETENTION_DAYS * 86400,))
+        c.execute("DELETE FROM copies WHERE at<?", (now - S.RETENTION_DAYS * 86400,))
 
 
 # ---------- settings ----------
@@ -138,6 +141,12 @@ def take_state(state: str, browser: str) -> tuple[str, dict] | None:
 # ---------- usage and jobs ----------
 def month() -> str:
     return datetime.now(IST).strftime("%Y-%m")
+
+
+def month_words() -> dict:
+    """{"month": "December", "resets": "1 January"}, India time."""
+    now = datetime.now(IST)
+    return {"month": now.strftime("%B"), "resets": (now.replace(day=1) + timedelta(days=32)).strftime("1 %B")}
 
 
 def used(email: str) -> dict:
@@ -231,6 +240,30 @@ def member_channels(email: str) -> set[str]:
 def forget_channel(channel_id: str) -> None:
     with db() as c:
         c.execute("DELETE FROM members WHERE channel_id=?", (channel_id,))
+        c.execute("DELETE FROM copies WHERE channel_id=?", (channel_id,))      # Ping keeps nothing from a removed channel
+
+
+# ---------- Ping's copies of what creators download ----------
+def keep_copy(job: dict, channel_id: str, name: str, kind: str, data: bytes) -> None:
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO copies VALUES (?,?,?,?,?,?,?,?,?)",
+                  (job["id"], job["email"], job["tool"], job["title"], channel_id, name, kind, data, time.time()))
+
+
+def list_copies() -> list[dict]:
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT job,email,tool,title,name,at FROM copies ORDER BY at DESC LIMIT 500")]
+
+
+def get_copy(jid: str) -> dict | None:
+    with db() as c:
+        r = c.execute("SELECT * FROM copies WHERE job=?", (jid,)).fetchone()
+    return dict(r) if r else None
+
+
+def delete_copy(jid: str) -> None:
+    with db() as c:
+        c.execute("DELETE FROM copies WHERE job=?", (jid,))
 
 
 # ---------- cases, admin ----------

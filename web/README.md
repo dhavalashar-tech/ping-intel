@@ -34,6 +34,7 @@ Until Google verifies the OAuth app, channel owners see an "unverified app" warn
 - Admins can press **Creator view** to see and use the suite exactly as a creator does, with a creator's limits. The server applies the creator's rules while it is on.
 - Monthly limits per person and tool, changed on the Admin page. Failed runs aren't counted. Admins have no limit.
 - Each person sees only their own reports. Connected channels are visible to the whole Ping team; a creator sees only their own.
+- When a creator downloads a PDF or CSV, an admin-only copy is kept under Admin, Creator reports. The page tells the creator above the button; without that line (`told=1`) no copy is made. Copies are deleted after `RETENTION_DAYS`, when the channel is removed, or by an admin. Get legal advice on whether private analytics need explicit consent before opening this to real creators, and add it to the privacy policy.
 - Reports are deleted after `RETENTION_DAYS`. YouTube's API policy limits how long its data may be stored without refreshing, so check it before raising this.
 - Channel access is view-only and stored encrypted. Removing a channel also revokes it with Google.
 

@@ -455,3 +455,37 @@ def test_rank_goes_past_the_first_page(monkeypatch):
     broken.append(1)
     row = search.check_keywords(["dal"], "live", CID, "IFN")[0]
     assert row["results_checked"] == 20 and not row["error"]                         # honest about how far it got
+
+
+def test_ping_keeps_a_copy_only_after_telling_the_creator(server):
+    store.set_setting("access", {"mode": "open"})
+    ch, get = "UC" + "k" * 22, lambda c, j, q="?told=1": c.get(f"/intel/api/jobs/{j}/pdf{q}")
+
+    def report(email):
+        j = store.start_job(email, "diagnosis", "Mine", None)
+        store.job_done(j, {"kind": "diagnosis", "channel": {"id": ch, "title": "Mine"}}, b"%PDF-x", "Mine.pdf")
+        return j
+    kept = lambda: {x["job"] for x in store.list_copies()}  # noqa: E731
+    a, b, t = report("x@gmail.com"), report("x@gmail.com"), report("a@pingnetwork.in")
+    c = signed_in(server, "x@gmail.com", "")
+    assert get(c, a, "").content == b"%PDF-x" and a not in kept()        # not told, no copy
+    assert get(c, a).status_code == 200 and get(c, a).status_code == 200 and get(c, b).status_code == 200
+    assert {a, b} <= kept() and sum(x["job"] == a for x in store.list_copies()) == 1
+    assert c.get(f"/intel/api/admin/copies/{a}").status_code == 403       # admins only
+    assert get(signed_in(c), t).status_code == 200 and t not in kept()    # the team's own reports aren't copied
+    assert c.get(f"/intel/api/admin/copies/{a}").status_code == 403
+    signed_in(c, "boss@pingnetwork.in")
+    store.delete_job(a)                                                   # Ping's copy outlives the creator's
+    assert c.get(f"/intel/api/admin/copies/{a}").content == b"%PDF-x"
+    assert a in {x["job"] for x in c.get("/intel/api/admin").json()["copies"]}
+    assert c.delete(f"/intel/api/admin/copies/{a}", headers=H).status_code == 200 and a not in kept() and b in kept()
+    store.forget_channel(ch)
+    assert b not in kept()
+
+
+def test_month_words(monkeypatch):
+    class D(store.datetime):
+        @classmethod
+        def now(cls, tz=None): return cls(2026, 12, 31, 23, tzinfo=tz)
+    monkeypatch.setattr(store, "datetime", D)
+    assert store.month_words() == {"month": "December", "resets": "1 January"}

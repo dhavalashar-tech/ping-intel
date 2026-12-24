@@ -328,5 +328,6 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
         out = screen(data, start, end, mode, voices, opts, notes)
         clean = re.sub(r"[^A-Za-z0-9]+", "-", out["title"]).strip("-") or cid
         label = "Brand-Pitch" if mode == "pitch" else "Diagnosis"
+        out["channel"]["id"] = cid                    # lets Ping's copies go when the channel is removed
         return out, pdf, f"{clean}-{label}-{end:%d%b%Y}.pdf"
     return run

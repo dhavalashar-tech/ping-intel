@@ -67,8 +67,19 @@ function sure(label, again, fn) {
 }
 function field(label, input, hint) { return h('label', null, label, input, hint && h('small', null, hint)); }
 function select(name, options, value) { return h('select', { name }, options.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return h('option', { value: v, selected: v === value }, t); })); }
+/** Runs left this month, or null for someone without a limit. */
+const left = q => { const u = me.user && me.usage[q]; return !u || u.limit == null ? null : Math.max(0, u.limit - u.used); };
+const leftText = (q, what = '') => left(q) ? `${left(q)} of ${me.usage[q].limit}${what} left` : what ? `No${what} left` : `Used up, resets on ${me.resets}`;
+const SUPPORT = 'partner.support@pingnetwork.in';
+const talk = (what, cls = 'btn.small') => h('a.' + cls, { href: `mailto:${SUPPORT}?subject=${encodeURIComponent('I need more runs on PING Intel')}&body=${encodeURIComponent(`Hi Ping team,\n\nI've used all my ${what} runs for ${me.month} and would like to do more. Please contact me.\n\nMy channel: \nMy phone number: \n`)}` }, 'Talk to Ping');
+function usedUp(q) {
+  const what = q === 'ranks' ? 'rank check' : tool(q).name;
+  return h('div.note', null, h('b', null, `You've used all your ${what}${q === 'ranks' ? 's' : ' runs'} for ${me.month}`), h('p', null, `They reset on ${me.resets}. Your earlier reports still open.`), isCreator() ? [h('p', { style: 'margin:10px 0' }, 'Need more before then?'), talk(what), h('p.small', { style: 'margin-top:10px' }, `Or write to ${SUPPORT}.`)] : h('p', null, 'Ask an admin if you need more.'));
+}
 /** Form that sends its fields as JSON and opens the running report. */
 function toolForm(path, button, fields, shape) {
+  const quota = path === 'matcher/ranks' ? 'ranks' : path === 'report' ? location.hash.slice(1) : path.split('/')[0];
+  if (left(quota) === 0) return usedUp(quota);
   const b = h('button.btn.go', { type: 'submit' }, button);
   return h('form.stack', { onsubmit: async e => {
     e.preventDefault(); b.disabled = true;
@@ -134,7 +145,7 @@ function signIn(cls = 'btn.go') {
 function head(t, extra) {
   const u = me.user && me.usage[t.id], r = t.id === 'matcher' && me.user && me.usage.ranks;
   return h('div.head', null, h('div.wrap', null, h('h1', null, t.name), h('p', null, t.intro),
-    u && h('span.use', null, u.limit == null ? `${u.used} runs this month` : `${u.used} of ${u.limit} ${r ? 'comparisons' : 'runs'} used this month`), r && h('span.use', { style: 'margin-left:8px' }, r.limit == null ? `${r.used} rank checks` : `${r.used} of ${r.limit} rank checks`), extra));
+    u && h('span.use', null, u.limit == null ? `${u.used} runs this month` : `${leftText(t.id, r ? ' comparisons' : ' runs')} this month`), r && h('span.use', { style: 'margin-left:8px' }, r.limit == null ? `${r.used} rank checks` : leftText('ranks', ' rank checks')), extra));
 }
 
 /* ---------- home ---------- */
@@ -145,10 +156,11 @@ function home() {
       h('h1', null, isCreator() ? 'Five tools to understand and grow your channel' : 'Five tools for every channel Ping works with'),
       h('p', null, isCreator() ? 'Check how your channel is doing, hear your viewers, get suggested more, win brands and find copies. Ping\'s team is behind you at every step.' : 'Win the brand, check the channel, listen to viewers, get suggested more, and protect the content. All in one place.'),
       h('div.row', null, me.user ? h('a.btn.go', { href: isCreator() ? '#diagnosis' : '#pitch' }, isCreator() ? 'Check my channel' : 'Start a pitch') : !PREVIEW && signIn(), h('a.btn' + (PREVIEW ? '.go' : ''), { href: '#sample-diagnosis' }, 'See a sample report')),
+      left('diagnosis') != null && h('p.runs', null, h('b', null, `Your runs for ${me.month}`), ` are under each tool. They reset on ${me.resets}.`, isCreator() && tools().some(t => left(t.id) === 0) && [' Need more? ', h('a', { href: talk('PING Intel').getAttribute('href') }, 'Talk to Ping'), '.']),
       h('div.path', null,
         svg('arc wide', '0 0 1000 384', '<path vector-effect="non-scaling-stroke" d="M-600 500L-100 246C150 118 500 42 1000 40L1800 40"/>'),
         svg('arc tall', '0 0 120 600', '<path vector-effect="non-scaling-stroke" d="M38 40C72 180 72 420 38 660"/>'),
-        h('ol', null, tools().map((t, i) => h('li', { style: `--y:${y[i]}px;--x:${x[i]}px` }, h('a', { href: '#' + t.id }, h('div.disc', null, svg('ic', '0 0 40 40', ICON[t.id])), h('div', null, h('b', null, t.name), h('span', null, t.line)))))),
+        h('ol', null, tools().map((t, i) => h('li', { style: `--y:${y[i]}px;--x:${x[i]}px` }, h('a', { href: '#' + t.id }, h('div.disc', null, svg('ic', '0 0 40 40', ICON[t.id])), h('div', null, h('b', null, t.name), h('span', null, t.line), left(t.id) != null && h('em' + (left(t.id) ? '' : '.out'), null, t.id === 'matcher' && left(t.id) ? leftText(t.id, ' comparisons') : leftText(t.id)), t.id === 'matcher' && left('ranks') != null && h('em' + (left('ranks') ? '' : '.out'), null, leftText('ranks', ' rank checks'))))))),
       ))),
     h('section.tools', null, h('div.wrap', null, h('h2', null, 'What you give, what you get'), tools().map(t => h('article', null,
       h('h3', null, t.name), h('dl', null, h('dt', null, 'You give'), h('dd', null, t.give)), h('dl', null, h('dt', null, 'You get'), h('dd', null, t.get)),
@@ -157,6 +169,7 @@ function home() {
       h('li', null, h('b', null, 'View only'), 'Ping can read a connected channel\'s analytics. It can\'t upload, edit or delete anything.'),
       h('li', null, h('b', null, 'The owner decides'), 'The owner approves access with Google, and can remove it at any time.'),
       h('li', null, h('b', null, 'Reports don\'t pile up'), 'Saved reports are deleted automatically after a set time, 30 days unless an admin changes it.'),
+      h('li', null, h('b', null, 'What you download, Ping sees'), 'When a creator downloads a report, Ping Network gets a copy too. The page says so next to the button.'),
       h('li', null, h('b', null, 'Failed runs are free'), 'Each person has a monthly limit per tool. A run that fails isn\'t counted.')))));
 }
 
@@ -289,7 +302,7 @@ async function samplePage(t) {
 function title(d, ...buttons) {
   const pic = safe(d.channel?.thumbnail), text = brief(d);
   return h('div.row', { style: 'justify-content:space-between' }, h('div.row', { style: 'flex:1 1 320px;flex-wrap:nowrap' }, pic && h('img.face', { src: pic, alt: '', width: 64, height: 64 }), h('h2', { style: 'font-size:2rem;max-width:26ch' }, d.title)),
-    h('div.row', null, buttons, text && copyBtn('Copy short summary', text)));
+    h('div.row.acts', null, buttons, text && copyBtn('Copy short summary', text)));
 }
 /** A few lines to paste into WhatsApp or an email. Only what the report itself says. */
 function brief(d) {
@@ -310,6 +323,16 @@ function jump() {
   body.children[0].after(h('nav.jump', { 'aria-label': 'Parts of this report' }, heads.map(x => h('button', { type: 'button', onclick: () => x.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }) }, x.textContent.replace('What viewers say: ', 'Viewers: ')))));
 }
 
+/** Creators read this before they download. The link's told=1 is what lets the server keep Ping's copy. */
+const TOLD = {
+  audience: 'When you download this report, Ping Network gets a copy too, so our team can help you.',
+  pitch: 'When you download this media kit, Ping Network gets a copy too, so we can help you find brands.',
+  diagnosis: 'When you download this report, Ping Network gets a copy too, including your channel\'s private analytics, so our team can help you.',
+  reupload: 'When you download this list, Ping Network gets a copy too, so we can help you with the reuploads.',
+};
+const told = id => isCreator() && h('p.told', null, TOLD[id], ` Want Ping\'s copy removed? Write to ${SUPPORT}.`);
+const file = (job, kind) => `${ROOT}/api/jobs/${job}/${kind}${isCreator() ? '?told=1' : ''}`;
+
 async function jobPage(id) {
   const mine = ++poll;
   let j;
@@ -321,7 +344,7 @@ async function jobPage(id) {
     if (j.status === 'done') {
       await load();
       if (mine !== poll) return;
-      show(head(t), h('div.wrap.body', null, title(j.result, j.has_pdf && h('a.btn.go', { href: `${ROOT}/api/jobs/${j.id}/pdf` }, 'Download PDF'), sure('Delete', 'Press again to delete', async () => { await api('jobs/' + j.id, 'DELETE'); location.hash = t.id; })), notes(j.result.notes), RENDER[t.id](j.result, j)));
+      show(head(t), h('div.wrap.body', null, title(j.result, j.has_pdf && told(t.id), j.has_pdf && h('a.btn.go', { href: file(j.id, 'pdf') }, 'Download PDF'), sure('Delete', 'Press again to delete', async () => { await api('jobs/' + j.id, 'DELETE'); location.hash = t.id; })), notes(j.result.notes), RENDER[t.id](j.result, j)));
       return jump();
     }
     if (j.status === 'failed') { await load(); return show(head(t), h('div.wrap.body', null, h('p.note.err', null, j.error), h('p', null, 'This run wasn\'t counted.'), h('div', null, h('a.btn', { href: '#' + t.id }, 'Try again')))); }
@@ -382,7 +405,7 @@ const RENDER = {
     redraw();
     return [h('p.lead', null, d.matches.length ? `${d.matches.filter(m => m.band === 'strong').length} strong matches in ${st.candidates_found} videos checked` : `No likely copies in the ${st.candidates_found} videos checked`),
       h('p.soft', null, `Original: ${o.channel}, on YouTube ${day(o.published_at)}. First published on ${d.first_platform}${d.first_date ? ', ' + day(d.first_date) : ''}. A score is a signal, not proof: reactions, fair use and licensed reposts are possible.`),
-      h('div', null, d.matches.map(card)), d.matches.length ? foot : null, job.id && d.matches.length ? h('div', null, h('a', { href: `${ROOT}/api/jobs/${job.id}/csv` }, 'Download all matches (CSV)')) : null];
+      h('div', null, d.matches.map(card)), d.matches.length ? foot : null, job.id && d.matches.length ? h('div', null, told('reupload'), h('a', { href: file(job.id, 'csv') }, 'Download all matches (CSV)')) : null];
   },
 
   matcher(d, job) {
@@ -469,6 +492,8 @@ async function adminPage() {
     block('Monthly runs per person', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, h('th', null, 'Tool'), h('th', null, 'Ping team'), h('th', null, 'Creators'))), h('tbody', null, Object.entries(me.tools).map(([t, n]) => h('tr', null, h('td', null, n), cell('team', t), cell('creator', t)))))), h('p.small.soft', null, 'Admins have no limit. Limits reset on the 1st, India time.')),
     block('Who can sign in', field('Access', mode), field('Invited creators', invited, 'One email per line.'), h('div', null, act('Save limits and access', async () => { const L = {}; for (const r in limits) { L[r] = {}; for (const t in limits[r]) { if (!limits[r][t].reportValidity()) return; L[r][t] = +limits[r][t].value; } } await api('admin', 'PUT', { limits: L, mode: mode.value, invited: invited.value.split('\n') }); toast('Saved.'); }, 'btn.go'))),
     block('Who used what this month', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Person', 'Role', ...TEAM_TOOLS.map(t => t.short), 'Rank checks'].map(x => h('th', null, x)))), h('tbody', null, d.people.map(p => h('tr', null, h('td', null, p.email), h('td', null, p.role || 'no access'), [...TEAM_TOOLS.map(t => t.id), 'ranks'].map(id => h('td', null, String(p.used[id]))))))))),
+    block('Creator reports', h('p.small.soft', null, `A copy of every report a creator downloads. Only admins see this list. Copies are deleted after ${d.days} days, or when the channel is removed.`),
+      d.copies.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Creator', 'Report', 'Tool', 'Downloaded', ''].map(x => h('th', null, x)))), h('tbody', null, d.copies.map(c => { const row = h('tr', null, h('td', null, c.email), h('td', null, h('a', { href: `${ROOT}/api/admin/copies/${c.job}` }, c.title || c.name)), h('td', null, TEAM_TOOLS.find(t => t.id === c.tool)?.short), h('td', { style: 'white-space:nowrap' }, new Date(c.at * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })), h('td', null, sure('Remove', 'Press again to remove', async () => { await api('admin/copies/' + c.job, 'DELETE'); row.remove(); }))); return row; })))) : h('p.soft', null, 'Nothing yet. A creator\'s report appears here when they download it.')),
     block('Ping Shield cases', d.cases.length ? h('ul.list', null, d.cases.map(c => h('li', null, h('a', { href: `${ROOT}/api/admin/cases/${encodeURIComponent(c.id)}.csv` }, c.id), ` ${c.title}`, h('div.small.soft', null, `${c.copies} copies, from ${c.email}, ${c.emailed ? 'emailed to the team' : 'not emailed'}`)))) : h('p.soft', null, 'No cases yet.'))));
 }
 

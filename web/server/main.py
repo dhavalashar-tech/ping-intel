@@ -168,7 +168,7 @@ def me(request: Request):
     except HTTPException:
         return {**base, "user": None}
     used = store.used(u["email"])
-    return {**base, "user": {k: u[k] for k in ("email", "name", "picture", "role", "viewing")},
+    return {**base, "user": {k: u[k] for k in ("email", "name", "picture", "role", "viewing")}, **store.month_words(),
             "usage": {t: {"used": used[t], "limit": limit_for(u, t)} for t in S.QUOTAS}}
 
 
@@ -433,12 +433,21 @@ def download(data, name: str, kind: str) -> Response:
     return Response(data, media_type=kind, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+def hand_over(u: dict, j: dict, told: bool, name: str, kind: str, data: bytes) -> Response:
+    """Send the file. Ping keeps a copy only when the page told a creator so next to the button (told=1).
+    An admin's download from the creator view counts too, so the flow can be shown."""
+    if told and u["role"] != "team":
+        ch = json.loads(j["result"] or "{}").get("channel")
+        store.keep_copy(j, ch.get("id", "") if isinstance(ch, dict) else "", name, kind, data)
+    return download(data, name, kind)
+
+
 @app.get("/api/jobs/{jid}/pdf")
-def job_pdf(jid: str, u=Depends(current_user)):
+def job_pdf(jid: str, told: bool = False, u=Depends(current_user)):
     j = own_job(jid, u)
     if not j["pdf"]:
         raise HTTPException(404, "This report has no PDF.")
-    return download(j["pdf"], j["pdf_name"].encode("ascii", "ignore").decode(), "application/pdf")
+    return hand_over(u, j, told, j["pdf_name"].encode("ascii", "ignore").decode(), "application/pdf", j["pdf"])
 
 
 class Review(BaseModel):
@@ -461,9 +470,9 @@ def job_review(jid: str, b: Review, u=Depends(current_user)):
 
 
 @app.get("/api/jobs/{jid}/csv")
-def job_csv(jid: str, u=Depends(current_user)):
-    _, res, review = scan_job(jid, u)
-    return download(reupload.results_csv(res, review).encode("utf-8-sig"), "reupload-matches.csv", "text/csv")
+def job_csv(jid: str, told: bool = False, u=Depends(current_user)):
+    j, res, review = scan_job(jid, u)
+    return hand_over(u, j, told, "reupload-matches.csv", "text/csv", reupload.results_csv(res, review).encode("utf-8-sig"))
 
 
 class Case(BaseModel):
@@ -485,7 +494,7 @@ def job_case(jid: str, b: Case, u=Depends(current_user)):
 def admin(u=Depends(admin_user)):
     return {"keys": S.key_status(), "limits": store.limits(), "access": store.access(), "people": [
         {**p, "role": auth.role_of(p["email"], p["hd"])} for p in store.usage_table()],
-        "cases": store.list_cases(), "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
+        "cases": store.list_cases(), "copies": store.list_copies(), "days": S.RETENTION_DAYS, "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
 
 
 @app.post("/api/admin/test-keys")
@@ -536,6 +545,20 @@ def admin_case(cid: str, u=Depends(admin_user)):
     if not c:
         raise HTTPException(404, "Case not found.")
     return download(c["csv"].encode("utf-8-sig"), f"{c['id']}.csv", "text/csv")
+
+
+@app.get("/api/admin/copies/{jid}")
+def admin_copy(jid: str, u=Depends(admin_user)):
+    c = store.get_copy(jid)
+    if not c:
+        raise HTTPException(404, "That copy wasn't found.")
+    return download(c["data"], c["name"], c["kind"])
+
+
+@app.delete("/api/admin/copies/{jid}")
+def admin_copy_delete(jid: str, u=Depends(admin_user)):
+    store.delete_copy(jid)
+    return {"ok": True}
 
 
 # ---------- the website ----------
