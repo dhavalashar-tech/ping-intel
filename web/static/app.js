@@ -344,7 +344,7 @@ async function jobPage(id) {
     if (j.status === 'done') {
       await load();
       if (mine !== poll) return;
-      show(head(t), h('div.wrap.body', null, title(j.result, j.has_pdf && told(t.id), j.has_pdf && h('a.btn.go', { href: file(j.id, 'pdf') }, 'Download PDF'), sure('Delete', 'Press again to delete', async () => { await api('jobs/' + j.id, 'DELETE'); location.hash = t.id; })), notes(j.result.notes), RENDER[t.id](j.result, j)));
+      show(head(t), h('div.wrap.body', null, title(j.result, j.has_pdf && told(t.id), j.has_pdf && h('a.btn.go', { href: file(j.id, 'pdf') }, 'Download PDF'), sure('Delete', 'Press again to delete', async () => { await api('jobs/' + j.id, 'DELETE'); location.hash = t.id; })), notes(j.result.notes), RENDER[t.id](j.result, j), j.result.checked && t.id !== 'pitch' && t.id !== 'diagnosis' && h('p.soft.small', null, j.result.checked)));
       return jump();
     }
     if (j.status === 'failed') { await load(); return show(head(t), h('div.wrap.body', null, h('p.note.err', null, j.error), h('p', null, 'This run wasn\'t counted.'), h('div', null, h('a.btn', { href: '#' + t.id }, 'Try again')))); }
@@ -419,9 +419,9 @@ const RENDER = {
       Object.entries(d.recs).map(([name, r]) => r.error ? h('p.note.err', null, `${name}: ${r.error}`) : h('div.stack', { style: 'gap:36px' },
         Object.keys(d.recs).length > 1 && h('h2', null, `${name}'s suggestions`),
         r.flagged.length ? h('p.note.err', null, `Don't use these as they are: they mention another creator (${r.flagged.join(', ')}). YouTube treats that as misleading.`) : null,
-        h('div.cols', null, block('Do these first', bullets(r.rec.priority, 'num')), block('Why it isn\'t matched today', h('p', null, r.rec.diagnosis))),
-        block('Title options', h('ul.list', null, (r.rec.titles || []).map(t => h('li', null, h('b', null, t.title), h('p', null, t.why))))),
-        h('div.cols', null, block('First lines of the description', h('div.copy', null, r.rec.description_first_lines), h('div', null, copyBtn('Copy', r.rec.description_first_lines))), block('Tags', h('div.copy', null, (r.rec.tags || []).join(', ')), h('div', null, copyBtn('Copy', (r.rec.tags || []).join(', '))))),
+        h('div.cols', null, block('Do these first', bullets(r.rec.priority, 'num')), r.rec.diagnosis && block('Why it isn\'t matched today', h('p', null, r.rec.diagnosis))),
+        block('Title options', r.rec.titles?.length ? h('ul.list', null, r.rec.titles.map(t => h('li', null, h('b', null, t.title), h('p', null, t.why)))) : h('p.soft', null, 'No title passed the check this time. Run the comparison again for new ones.')),
+        h('div.cols', null, r.rec.description_first_lines && block('First lines of the description', h('div.copy', null, r.rec.description_first_lines), h('div', null, copyBtn('Copy', r.rec.description_first_lines))), r.rec.tags?.length > 0 && block('Tags', h('div.copy', null, (r.rec.tags || []).join(', ')), h('div', null, copyBtn('Copy', (r.rec.tags || []).join(', '))))),
         h('div.cols', null, block('Thumbnail', bullets(r.rec.thumbnail)), r.rec.chapters?.length ? block('Chapters', h('div.copy', null, r.rec.chapters.join('\n'))) : null))),
       h('div.cols', null, block('Side by side', h('table', null, h('thead', null, h('tr', null, ['', 'Ours', 'Target'].map(x => h('th', null, x)))), h('tbody', null, d.compare.map(r => h('tr', null, h('td', null, r.Check), h('td', null, cellNum(r.Ours)), h('td', null, cellNum(r.Target))))))),
         block('Topics we don\'t mention', h('div.row', { style: 'gap:8px' }, d.gaps.slice(0, 18).map(g => h('span.tag', null, g.term))), h('p.small.soft', null, 'Used by the target or the videos around it. Only add what our video really covers.'))),
@@ -451,7 +451,7 @@ function caseForm(n, d, job) {
 }
 
 const sub = (t, a) => a && a.length ? h('div', null, h('h3', null, t), bullets(a)) : null;
-const vids = (t, a, real) => a.length ? h('div', null, h('h3', { style: 'margin-bottom:6px' }, t), h('table', null, h('tbody', null, a.map(v => h('tr', null, h('td', null, real && v.video ? h('a.vid', { href: watch(v.video), target: '_blank', rel: 'noopener' }, thumb(v.video), h('span', null, v.title)) : v.title), h('td', { style: 'text-align:right;white-space:nowrap' }, num(v.views))))))) : null;
+const vids = (t, a, real) => a.length ? h('div', null, h('h3', { style: 'margin-bottom:6px' }, t), h('table', null, h('tbody', null, a.map(v => h('tr', null, h('td', null, real && v.video ? h('a.vid', { href: watch(v.video), target: '_blank', rel: 'noopener' }, thumb(v.video), h('span', null, v.title)) : v.title), h('td', { style: 'text-align:right;white-space:nowrap' }, num(v.views), v.ad_views >= .3 * v.views && v.views && h('div.small.soft', null, `${Math.round(100 * v.ad_views / v.views)}% from ads`))))))) : null;
 function channelReport(d) {
   const top = Math.max(...d.daily.map(x => x[1]), 1), k = d.takeaways, b = d.brandfit, peak = d.daily.find(x => x[1] === top);
   const V = { 'strong fit': 'good', 'partial fit': 'mid', 'not a fit': 'bad' };
@@ -474,7 +474,7 @@ function channelReport(d) {
       h('div.cols', null, h('div.stack', null, h('h3', null, v.stats ? `Mood in ${num(v.stats.comments_read)} comments` : 'Mood'), mood(v.sentiment), v.stats && h('p', null, `The channel replied to ${v.stats.reply_rate}% of them.`)),
         h('div', null, (v.themes || []).slice(0, 4).map(t => h('div.theme', null, h('div.pc', null, t.share_pct + '%'), h('div', null, h('h3', null, t.theme), h('p', null, t.summary)))))),
       h('div.cols', null, sub('Questions they ask', v.questions), sub('Videos they want', v.content_requests), sub('Complaints', v.complaints), sub('Products they mention', v.brand_signals)))),
-    h('p.soft.small', null, 'The PDF has every table and chart. Source: YouTube Analytics; its numbers are estimates and can change for 2 to 3 days.')];
+    h('p.soft.small', null, d.checked && `${d.checked} `, 'The PDF has every table and chart. Source: YouTube Analytics; its numbers are estimates and can change for 2 to 3 days.')];
 }
 
 /* ---------- admin ---------- */

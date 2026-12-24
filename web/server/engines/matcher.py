@@ -9,6 +9,7 @@ from sfm import ai, analysis, comments, feed, search, tracker, youtube
 from .. import settings as S
 from ..jobs import ToolError
 from ..settings import env
+from . import check
 
 
 def _db():
@@ -30,7 +31,7 @@ def video_ids(ours: str, target: str) -> tuple[str, str]:
     return a, b
 
 
-def build(ours, target, ours_tx, target_tx, ours_c, target_c, observed, neighbours, niche, recommend) -> dict:
+def build(ours, target, ours_tx, target_tx, ours_c, target_c, observed, neighbours, niche, recommend, recheck=None) -> dict:
     """The analysis itself, with no network calls except recommend(prompt), so tests and samples can use it."""
     ours_text, target_text = analysis.video_text(ours, ours_tx), analysis.video_text(target, target_tx)
     gaps = analysis.keyword_gaps(ours_text, target_text, [analysis.video_text(n) for n in neighbours])
@@ -46,7 +47,12 @@ def build(ours, target, ours_tx, target_tx, ours_c, target_c, observed, neighbou
     for name, fn in recommend.items():
         try:
             r = fn(prompt)
-            recs[name] = {"rec": r, "flagged": ai.guardrail_check(r, banned)}
+            stats = None
+            if recheck:
+                r, stats = recheck(r, prompt, banned)
+            recs[name] = {"rec": r, "flagged": [] if recheck else ai.guardrail_check(r, banned), "stats": stats}
+        except ToolError:
+            raise
         except Exception as e:
             recs[name] = {"error": str(e)[:300] if isinstance(e, RuntimeError) else f"{name} didn't give a usable answer this time."}
     def said(c):
@@ -89,9 +95,13 @@ def analyse(ours_url: str, target_url: str, niche: str, region: str, runs: int):
             engines["Claude"] = lambda p: ai.recommend(p, env("ANTHROPIC_API_KEY"), model=env("CLAUDE_MODEL") or ai.DEFAULT_MODEL)
         if env("GEMINI_API_KEY"):
             engines["Gemini"] = lambda p: ai.recommend_gemini(p, env("GEMINI_API_KEY"), model=env("GEMINI_MODEL") or ai.DEFAULT_GEMINI_MODEL)
-        out = build(info[a], info[b], *tx, *c, obs, [meta[i] for i in ids if i in meta], niche, engines)
+        out = build(info[a], info[b], *tx, *c, obs, [meta[i] for i in ids if i in meta], niche, engines,
+                    lambda r, prompt, others: check.safely(lambda: check.match(r, prompt, info[a], tx[0], others)))
         out["notes"] += notes
         out["kind"] = "analysis"
+        done = [r["stats"] for r in out["recs"].values() if r.get("stats")]
+        if done:
+            out["checked"] = check.note("two videos", {k: sum(x[k] for x in done) for k in ("corrected", "removed")})
         return out, None, ""
     return run
 

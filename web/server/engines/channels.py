@@ -11,7 +11,7 @@ import threading
 import pandas as pd
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
-from tools.pitch import advise, db, reach, recent, report, usp, voice
+from tools.pitch import advise, db, reach, recent, report, usp, verify, voice
 from tools.pitch import google_oauth as go
 from tools.pitch import youtube_data as yd
 
@@ -154,6 +154,17 @@ def load(c, row: dict, start: dt.date, end: dt.date, revenue: bool, notes: list)
     return out
 
 
+def ad_views(c, data: dict, start: dt.date, end: dt.date) -> None:
+    """How many of the period's top videos' views were bought. Only asked when ads matter on this channel."""
+    v = data["videos"]
+    if v.empty or report.organic_views(data) is None:
+        return
+    v["ad_views"] = float("nan")
+    for i in v.nlargest(12, "views").index:
+        t = yd.run_report(c, start.isoformat(), end.isoformat(), "views", dimensions="insightTrafficSourceType", filters=f"video=={v.at[i, 'video']}")
+        v.at[i, "ad_views"] = 0 if t.empty else float(t[t.iloc[:, 0].astype(str) == "ADVERTISING"]["views"].sum())
+
+
 def yearly(c) -> pd.DataFrame:
     last = dt.date.today().replace(day=1) - dt.timedelta(days=1)
     first = (last.replace(day=1) - dt.timedelta(days=330)).replace(day=1)
@@ -179,7 +190,7 @@ def _voices(c, row, data, key, model) -> dict:
         cs, _ = voice.fetch_comments(c, row["channel_id"], top["video"].tolist(), dict(zip(top["video"], top["title"])),
                                      allowed_ids=set(vids["video"]), api_key=env("YOUTUBE_API_KEY") or None)
         if cs:
-            out[label] = voice.analyse(cs, f"{title} ({label} only)", key, model)
+            out[label] = voice.analyse(cs, f"{title} ({label} only)", key, model)          # checks itself against the comments
     return out
 
 
@@ -189,6 +200,8 @@ def why(e: Exception) -> str:
     if code:
         return {"401": "the Claude key wasn't accepted", "429": "the Claude account hit its limit, try again in a few minutes", "529": "Claude was busy, try again in a few minutes"}.get(
             code[1], "the Claude account has no credits left" if "credit balance" in str(e) else f"Claude answered with error {code[1]}")
+    if isinstance(e, ValueError):
+        return "Claude's answer couldn't be read, even after asking again"
     if "cut off" in str(e):
         return "Claude's answer was too long and got cut off"
     if isinstance(e, HttpError):
@@ -236,7 +249,7 @@ def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: l
         "lists": {k: {"top": v["top_period"][:5], "latest": v["recent"][:5]} for k, v in (data.get("strategy_lists") or {}).items()},
         "advice": data.get("advice"),
         "traffic": _traffic(data.get("traffic")),
-        "notes": notes,
+        "notes": notes, "checked": report.checked_note(data),
     }
 
 
@@ -287,7 +300,12 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
                         notes.append("Impressions and click-through rate start appearing 1 to 2 days after a channel is first opened here.")
                 elif v is not None:
                     data[k] = v
+            part("Ad views per video", lambda: ad_views(c, data, start, end))
             voices: dict = {}
+            if mode == "diagnosis":
+                lists = advise.build_lists((data.get("lifetime") or {}).get("top"), data["videos"], data.get("recent"), start, end)
+                if advise.has_data(lists):
+                    data["strategy_lists"] = lists
             if key:
                 say("Reading viewer comments (about a minute)", .35)
                 voices = part("Audience Voice", lambda: _voices(c, row, data, key, model)) or {}
@@ -303,10 +321,8 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
                         data["recent_decode"] = r
                 if mode == "diagnosis":
                     say("Comparing what works with what is being uploaded", .75)
-                    lists = advise.build_lists((data.get("lifetime") or {}).get("top"), data["videos"], data.get("recent"), start, end)
-                    if advise.has_data(lists):
-                        data["strategy_lists"] = lists
-                        a = part("Video strategy advice", lambda: advise.analyse(lists, start, end, key, model))
+                    if data.get("strategy_lists"):
+                        a = part("Video strategy advice", lambda: advise.analyse(data["strategy_lists"], start, end, key, model))
                         if a:
                             data["advice"] = a
                     say("Writing the summary and action points", .85)
@@ -320,8 +336,25 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
                         data["brandfit"] = bf
             else:
                 notes.append("The Claude key is missing, so this report has the numbers but no written analysis.")
+            if key:
+                say("Checking what was written against YouTube's data", .9)
+                try:
+                    data["checks"] = verify.check(data, start, end, key, model)
+                except Exception:                                  # unchecked advice is never released
+                    import logging
+                    logging.getLogger("ping_intel").exception("Report check failed")
+                    for k in ("diag", "advice", "usp", "brandfit", "recent_decode"):
+                        data.pop(k, None)
+                    notes.append("The written advice: it couldn't be checked against the data, so it was left out")
+            if mode == "diagnosis" and not data.get("diag"):        # page 1 never comes out without its summary
+                data["diag"] = report.plain_summary(data)
             say("Making the PDF", .93)
             pdf = build(data, start, end, mode, voices, opts)
+            say("Checking the finished report once more", .97)
+            again = yd.run_report(c, start.isoformat(), end.isoformat(), "views,estimatedMinutesWatched")
+            wrong = verify.numbers_agree(data, again, screen(data, start, end, mode, voices, opts, [])["tiles"], pdf)
+            if wrong:
+                raise ToolError(f"This report was not released, because {wrong}. Please run it again.")
         except RefreshError:
             db.set_status(cid, "revoked", "Owner removed access or it expired")
             raise

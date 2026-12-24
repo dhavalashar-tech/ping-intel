@@ -57,7 +57,7 @@ def _prompt(title, stats, life):
         "usp": "one punchy positioning line for brands (max 25 words)",
         "strengths": [{"title": "short strength", "evidence": "one sentence with numbers from the data"}],
         "content_that_works": [{"category": "content type/topic you identified from titles",
-                                "share_of_top_views_pct": "int, share of the top-50 views",
+                                "video_numbers": ["the list numbers of every video in this category, as ints"],
                                 "why": "one sentence with numbers", "examples": ["1-2 exact titles"]}],
         "formats": "one or two sentences on Shorts vs long-form performance",
         "best_for_brands": ["brand categories that fit, each with a short reason"],
@@ -79,12 +79,13 @@ def _prompt(title, stats, life):
 def analyse(title, stats, life, api_key, model=None):
     if life["top"].empty:
         raise ValueError("No lifetime video data available.")
-    text = voice.call_claude(_prompt(title, stats, life), api_key, model, max_tokens=3000)
-    if "{" not in text:
-        raise ValueError("AI response had no JSON")
-    data = json.loads(text[text.index("{"): text.rindex("}") + 1])
+    data = voice.ask_json(_prompt(title, stats, life), api_key, model, max_tokens=3000)
     for k in ("strengths", "content_that_works", "best_for_brands", "watch_outs"):
         data.setdefault(k, [])
+    views = [int(v) for v in life["top"].head(50)["views"]]          # the share is added up here, never taken from the AI
+    for c in data["content_that_works"]:
+        mine = {n for n in c.pop("video_numbers", []) if isinstance(n, int) and 1 <= n <= len(views)}
+        c["share_of_top_views_pct"] = round(100 * sum(views[n - 1] for n in mine) / (sum(views) or 1)) if mine else None
     data.setdefault("usp", "")
     data.setdefault("formats", "")
     return data

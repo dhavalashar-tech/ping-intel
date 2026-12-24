@@ -6,6 +6,7 @@ and asks Claude to turn them into themes, questions, requests, complaints
 and brand signals. Needs ANTHROPIC_API_KEY in Streamlit Secrets.
 """
 import json
+import time
 import re
 
 import requests
@@ -107,7 +108,7 @@ def _build_prompt(channel_title, comments):
                           "mention, each with a short note on what they said (max 6)"],
         "brand_categories": ["product categories a brand could sell to this audience, e.g. 'Spices & masalas', "
                              "'Kitchen appliances' (3-6, based on the content and the comments)"],
-        "unanswered_highlights": [{"comment": "comment in English", "likes": "int",
+        "unanswered_highlights": [{"id": "the number in [ ] of that comment, as an int", "comment": "comment in English",
                                    "why": "why the channel should reply"}],
     }
     return (
@@ -124,18 +125,14 @@ def _build_prompt(channel_title, comments):
         "looks, clothes, voice or personality and one-off personal remarks. Summary and themes: factual and "
         "grounded, no marketing hype. "
         "Sentiment must add up to 100, and the summary's description of the tone MUST match those numbers "
-        "(do not call it 'mostly positive' if negative is as high as or higher than positive; if positive and "
+        "(do not call it 'mostly positive' unless positive is above 50; if neutral is the largest, say it is mostly neutral or mostly questions; if positive and "
         "negative are close, describe it as mixed/divided). unanswered_highlights: up to 5 comments with owner_replied=no "
         "that most deserve a reply. Use empty lists when nothing fits. Be specific, not generic.\n\n"
         "COMMENTS:\n" + "\n".join(lines)
     )
 
 
-def _parse(text):
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
-        raise ValueError("AI response had no JSON")
-    data = json.loads(m.group(0))
+def _parse(data):
     for k in ("themes", "questions", "content_requests", "complaints", "brand_signals", "brand_categories",
               "unanswered_highlights"):
         data.setdefault(k, [])
@@ -173,10 +170,63 @@ def call_claude(prompt, api_key, model=None, max_tokens=4000):
     raise RuntimeError("Claude's answer was cut off")
 
 
+def read_json(text):
+    """Claude's JSON, forgiving the usual slips: words around it, line breaks inside strings, trailing commas."""
+    if "{" not in text:
+        raise ValueError("AI answer had no JSON")
+    body = text[text.index("{"):text.rindex("}") + 1]
+    try:
+        return json.loads(body, strict=False)
+    except json.JSONDecodeError:
+        return json.loads(re.sub(r",\s*([}\]])", r"\1", body), strict=False)
+
+
+def ask_json(prompt, api_key, model=None, max_tokens=4000):
+    """Ask, and ask again if the answer can't be read or Claude was busy. One bad answer mustn't cost a section."""
+    for attempt in range(3):
+        try:
+            extra = "" if not attempt else "\n\nReturn valid JSON only. Put a backslash before any double quote inside a text."
+            return read_json(call_claude(prompt + extra, api_key, model, max_tokens))
+        except (ValueError, requests.RequestException):
+            if attempt == 2:
+                raise
+        except RuntimeError as e:
+            if attempt == 2 or not re.match(r"Claude API error (429|5\d\d)", str(e)):
+                raise
+            time.sleep(15 * (attempt + 1))
+
+
+def check(data, comments, src, api_key, model=None):
+    """Compare what was written with the comments it came from. Likes and "not answered" are read from the comment itself."""
+    from tools.pitch import verify
+    order = sorted(comments, key=lambda c: -c["likes"])
+    real = []
+    for u in data["unanswered_highlights"]:
+        i = u.pop("id", None)
+        if isinstance(i, int) and 0 <= i < len(order) and not order[i]["owner_replied"]:
+            real.append({**u, "likes": order[i]["likes"]})
+    data["unanswered_highlights"] = real
+    ls = [{"box": data, "key": "summary", "kind": "say"}] if data["summary"] else []
+    ls += [{"box": t, "key": "summary", "kind": "say"} for t in data["themes"] if t.get("summary")]
+    for k in ("questions", "content_requests", "complaints", "brand_signals"):
+        data[k] = [str(x) for x in data[k] if x]
+        ls += [{"box": data[k], "key": i, "kind": "say"} for i in range(len(data[k]))]
+    ls += [{"box": u, "key": "why", "kind": "say"} for u in real if u.get("why")]
+    said = verify.Said(src, [t.get("share_pct") for t in data["themes"]] + list(data["sentiment"].values()))
+    r = verify.settle(ls, said.find, src, api_key, model)
+    data["summary"] = data["summary"] or ""
+    data["themes"] = [t for t in data["themes"] if t.get("summary", "") is not None]
+    for k in ("questions", "content_requests", "complaints", "brand_signals"):
+        data[k] = [x for x in data[k] if x]
+    data["unanswered_highlights"] = [{**u, "why": u.get("why") or ""} for u in real]
+    return r
+
+
 def analyse(comments, channel_title, api_key, model=None):
     if not comments:
         raise ValueError("No viewer comments found on this channel's videos.")
-    data = _parse(call_claude(_build_prompt(channel_title, comments), api_key, model))
+    data = _parse(ask_json(_build_prompt(channel_title, comments), api_key, model))
+    data["checked"] = check(data, comments, _build_prompt(channel_title, comments).split("COMMENTS:\n", 1)[1], api_key, model)
     data["stats"] = {
         "comments_read": len(comments),
         "videos": len({c["video"] for c in comments}),

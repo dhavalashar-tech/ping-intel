@@ -107,10 +107,7 @@ def decode(creds, channel_id, channel_title, df, api_key, model=None, youtube_ap
     if not comments:
         detail = "; ".join(f"{n}× {r}" for r, n in problems.items()) or "these uploads have no viewer comments yet"
         raise ValueError(f"No viewer comments to decode ({detail}).")
-    text = voice.call_claude(_prompt(channel_title, df, comments), api_key, model, max_tokens=6000)
-    if "{" not in text:
-        raise ValueError("AI response had no JSON")
-    data = json.loads(text[text.index("{"): text.rindex("}") + 1])
+    data = voice.ask_json(_prompt(channel_title, df, comments), api_key, model, max_tokens=6000)
     data.setdefault("videos", [])
     data.setdefault("takeaways", [])
     data.setdefault("brand_takeaways", [])

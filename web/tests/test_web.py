@@ -193,7 +193,8 @@ def test_matcher_and_experiment(server, monkeypatch):
     assert c.post("/intel/api/matcher/analyse", json={"ours": U, "target": U}, headers=H).status_code == 400
     j = finish(c, c.post("/intel/api/matcher/analyse", json={"ours": U, "target": U2}, headers=H))
     assert j["status"] == "done", j["error"]
-    assert j["result"]["recs"]["Claude"]["flagged"] == ["Tandoor"]
+    rec = j["result"]["recs"]["Claude"]
+    assert rec["rec"]["titles"] == [] and rec["flagged"] == [] and "taken out" in j["result"]["checked"]      # it used another creator's name
     assert c.post("/intel/api/matcher/experiments", json={"job": j["id"], "change_date": "2026-12-01", "summary": "New title"}, headers=H).status_code == 200
     e = c.get("/intel/api/matcher/experiments").json()["experiments"][0]
     for label, n in (("before", 10), ("after", 40)):
@@ -266,6 +267,8 @@ def test_connect_then_pitch_and_diagnosis(server, monkeypatch):
     cm = [{"video": "smplrec0000", "video_title": "t", "text": "nice", "likes": 2, "owner_replied": False, "author": "x"}]
     monkeypatch.setattr(channels.voice, "fetch_comments", lambda *a, **k: (cm, {}))
     monkeypatch.setattr(channels.voice, "call_claude", lambda *a, **k: json.dumps(AI))
+    ran, real = [], channels.verify.check
+    monkeypatch.setattr(channels.verify, "check", lambda *a, **k: ran.append(1) or real(*a, **k))
     c = signed_in(server)
     body = {"channel_id": CID, "mode": "pitch", "start": "2026-11-01", "end": "2026-11-28", "brand": "Demo Cookware"}
     j = finish(c, c.post("/intel/api/report", json=body, headers=H))
@@ -293,6 +296,7 @@ def test_connect_then_pitch_and_diagnosis(server, monkeypatch):
     assert c.post("/intel/api/report", json=body, headers=H).status_code == 404
     assert c.post("/intel/api/channels/invite", json={"channel_id": CID, "owner_email": "o@x.com"}, headers=H).status_code == 403
     assert c.delete(f"/intel/api/channels/{CID}", headers=H).status_code == 404
+    assert len(ran) >= 2, "the check before release did not run"
 
 
 def test_admin_saves(server):
@@ -536,3 +540,249 @@ def test_copies_go_to_drive(server, monkeypatch):
     assert a.delete(f"/intel/api/admin/copies/{j}", headers=H).status_code == 200 and calls[-1] == {"action": "delete", "key": "sekret", "job": j}
     drive.forget(ch)
     assert calls[-1]["action"] == "forget" and calls[-1]["channel"] == ch
+
+
+def ad_heavy():
+    """Invented numbers: most views come from ads, and nearly all of them on one Short."""
+    from tools.pitch import advise
+    d = samples.channel_data()
+    t = d["traffic"].copy()
+    t.loc[len(t)] = {**t.iloc[0].to_dict(), t.columns[0]: "ADVERTISING", "views": int(t["views"].sum() * 2)}
+    d["traffic"] = d["prev_traffic"] = t
+    v = d["videos"].sort_values("views", ascending=False).reset_index(drop=True)
+    v["ad_views"] = float("nan")
+    v.loc[0, "ad_views"], v.loc[1, "ad_views"] = int(v.loc[0, "views"] * .98), 0
+    d["videos"] = v
+    d["strategy_lists"] = advise.build_lists(d["lifetime"]["top"], v, d["recent"], samples.START, samples.END)
+    d.pop("diag", None)
+    return d, v
+
+
+def test_summary_is_never_empty_and_ads_are_named():
+    from tools.pitch import report
+    d, v = ad_heavy()
+    d["diag"] = report.plain_summary(d)
+    s = json.dumps(d["diag"], ensure_ascii=False)
+    assert "Ads brought 67% of them" in s and "depends on ads" in s and d["diag"]["key_takeaways"]["working"]
+    assert not any(v.loc[0, "title"] in x for x in d["diag"]["key_takeaways"]["working"])      # bought views are not "working"
+    text = pdf_text(channels.build(d, samples.START, samples.END, "diagnosis", {}, {}))
+    assert "98% of these views came from ads" in text and "What's working" in text and "10 · TALK" not in text
+    facts = report.report_facts(d, samples.START, samples.END)
+    assert any("ad_views" in x for x in facts["top_shorts_this_period"] + facts["top_longform_this_period"])
+    json.dumps(facts)
+
+
+def test_bad_ai_answers_are_asked_again(monkeypatch):
+    v = channels.voice
+    assert v.read_json('Sure:\n{"a": "one\ntwo", "b": [1, 2,],}') == {"a": "one\ntwo", "b": [1, 2]}
+    answers = iter(['{"a": "a "bad" quote"}', RuntimeError("Claude API error 529: busy"), '{"a": 1}'])
+
+    def call(*a, **k):
+        x = next(answers)
+        if isinstance(x, Exception):
+            raise x
+        return x
+    monkeypatch.setattr(v, "call_claude", call)
+    monkeypatch.setattr(v.time, "sleep", lambda s: None)
+    assert v.ask_json("p", "k") == {"a": 1}
+    answers = iter([RuntimeError("Claude API error 401: no")])
+    with pytest.raises(RuntimeError):
+        v.ask_json("p", "k")
+
+
+def test_what_counts_as_a_short_and_the_date(monkeypatch):
+    import datetime as dt
+    from tools.pitch import report, youtube_data as yd
+    f = lambda s, p: yd.video_format({"seconds": s, "published": p})  # noqa: E731
+    assert [f(50, "2012-09-01"), f(50, "2022-01-01"), f(120, "2022-09-01"), f(120, "2026-09-12"), f(200, "2026-09-12")] == ["Long-form", "Short", "Long-form", "Short", "Long-form"]
+
+    class D(dt.datetime):
+        @classmethod
+        def now(cls, tz=None): return dt.datetime(2026, 12, 24, 20, 55, tzinfo=dt.timezone.utc).astimezone(tz)
+    monkeypatch.setattr(report.dt, "datetime", D)
+    assert report._today() == dt.date(2026, 12, 25)
+
+
+def test_ad_views_are_measured_per_video(monkeypatch):
+    d, v = ad_heavy()
+    d["videos"] = v.drop(columns="ad_views")
+    asked = []
+
+    def rep(c, s, e, m, dimensions=None, filters=None, **k):
+        asked.append(filters)
+        return pd.DataFrame([{"insightTrafficSourceType": "ADVERTISING", "views": 7}, {"insightTrafficSourceType": "YT_SEARCH", "views": 3}])
+    monkeypatch.setattr(channels.yd, "run_report", rep)
+    channels.ad_views(None, d, samples.START, samples.END)
+    assert d["videos"]["ad_views"].max() == 7 and asked[0] == "video==" + v.loc[0, "video"] and len(asked) == min(12, len(v))
+    d["traffic"] = d["traffic"][d["traffic"].iloc[:, 0] != "ADVERTISING"]
+    asked.clear()
+    channels.ad_views(None, d, samples.START, samples.END)
+    assert not asked                                                    # no ads worth measuring, no extra calls
+
+
+# ---------- the automatic check before a report is released ----------
+def written(d, **k):
+    d["diag"] = {"summary": k.get("summary", ["Fine."]), "key_takeaways": {"working": k.get("working", []), "fixing": k.get("fixing", []), "next_actions": [{"text": x} for x in k.get("do", [])]}}
+    return d
+
+
+def test_checker_keeps_true_lines_and_removes_false_ones():
+    from tools.pitch import verify
+    d, v = ad_heavy()
+    row = d["totals"].iloc[0]
+    paid, good = v.loc[0], v.loc[1]
+    views, watch = f"{int(row['views']):,}", f"{int(row['estimatedMinutesWatched'] / 60):,}"
+    true = [f"The channel had {views} views and {watch} watch hours.", f"'{good['title']}' ({int(good['views']):,} views) did well.",
+            f"'{good['title']}' brought about {int(good['views']) // 1000}K views.", "Ads bring 67% of views."]
+    false = [f"The channel had {int(row['views']) + 5000:,} views.", f"'{good['title']}' ({int(paid['views']):,} views) did well.",
+             "'Mutton Rogan Josh at home' got 45,000 views.", "Views grew 4x this month.", "Subscribers bring 91.7% of views."]
+    written(d, summary=true + false,
+            working=[f"'{paid['title']}' is your biggest hit."], fixing=[f"'{paid['title']}' got {int(paid['views']):,} views, mostly from paid ads."],
+            do=["Film 3 Shorts in the next 7-10 days.", f"Copy '{paid['title']}' first.", "Stop uploading soups this month.", "Make '3 Soups, 1 Pot' next week.", "Keep titles under 50 characters."])
+    r = verify.check(d, samples.START, samples.END)
+    k = d["diag"]["key_takeaways"]
+    assert d["diag"]["summary"] == true
+    assert k["working"] == [] and len(k["fixing"]) == 1
+    assert [x["text"] for x in k["next_actions"]] == ["Film 3 Shorts in the next 7-10 days.", "Stop uploading soups this month.", "Keep titles under 50 characters."]
+    assert r["removed"] == len(false) + 3 and r["facts"] >= 12
+
+
+def test_checker_asks_for_a_correction_and_checks_it_again(monkeypatch):
+    from tools.pitch import verify
+    d, v = ad_heavy()
+    right = f"{int(d['totals'].iloc[0]['views']):,}"
+    written(d, summary=["The channel had 9,999,111 views. It is a food channel.", "The channel had 8,888,111 views."], do=["Post on Sunday because viewers prefer it."])
+    asked = []
+
+    def ask(prompt, *a, **k):
+        asked.append(prompt)
+        if "last checker" in prompt:
+            return {"problems": [{"id": 0, "why": "the data has nothing about Sunday"}, {"id": 77, "why": "x"}]}
+        if len(asked) == 2:
+            assert "9,999,111 is not in the data" in prompt and "nothing about Sunday" in prompt
+            return {"fixes": [{"id": 0, "text": "Post one video a week."}, {"id": 1, "text": f"The channel had {right} views."}, {"id": 2, "text": "The channel had 7,777,111 views."}]}
+        return {"fixes": []}
+    monkeypatch.setattr(verify.voice, "ask_json", ask)
+    r = verify.check(d, samples.START, samples.END, "k")
+    assert d["diag"]["summary"] == [f"The channel had {right} views."] and r["corrected"] == 2 and r["removed"] == 1     # still wrong after two tries: out
+    assert d["diag"]["key_takeaways"]["next_actions"] == [{"text": "Post one video a week."}]
+    written(d, summary=["The channel had 9,999,111 views."])
+    monkeypatch.setattr(verify.voice, "ask_json", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    verify.check(d, samples.START, samples.END, "k")
+    assert "diag" not in d                                                  # Claude down: the false line still goes
+
+
+def test_report_is_held_back_when_numbers_disagree():
+    from tools.pitch import report, verify
+    d = samples.channel_data()
+    pdf = channels.build(d, samples.START, samples.END, "diagnosis", {}, {})
+    tiles = channels.screen(d, samples.START, samples.END, "diagnosis", {}, {}, [])["tiles"]
+    assert verify.numbers_agree(d, d["totals"], tiles, pdf) == ""
+    assert "changed" in verify.numbers_agree(d, d["totals"].assign(views=d["totals"]["views"] * 1.2), tiles, pdf)
+    assert "not the same in the PDF" in verify.numbers_agree(d, d["totals"], [["Views (period)", "1,234,567"]], pdf)
+    t = d["traffic"].copy(); t["views"] = t["views"] * 2
+    assert "add up" in verify.numbers_agree({**d, "traffic": t}, d["totals"], tiles, pdf)
+
+
+def test_unchecked_advice_is_never_released(monkeypatch):
+    """If the checker itself breaks, the report comes out with its numbers and without the AI's words."""
+    d = samples.channel_data()
+    d["info"] = {"id": CID, "snippet": {"title": "Demo"}, "statistics": {}}
+    for name, value in (("load", lambda *a: d), ("yearly", lambda *a: d["yearly"]), ("_voices", lambda *a: {}), ("creds", lambda *a: None), ("need", lambda: None), ("ad_views", lambda *a: None)):
+        monkeypatch.setattr(channels, name, value)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    monkeypatch.setattr(channels.usp, "lifetime_data", lambda *a: d["lifetime"])
+    monkeypatch.setattr(channels.usp, "analyse", lambda *a: {"usp": "INVENTED"})
+    monkeypatch.setattr(channels.recent, "performance", lambda *a: d["recent"])
+    monkeypatch.setattr(channels.recent, "decode", lambda *a: {"takeaways": ["INVENTED"]})
+    monkeypatch.setattr(channels.reach, "fetch", lambda *a: (None, ""))
+    monkeypatch.setattr(channels.yd, "run_report", lambda *a, **k: d["totals"])
+    monkeypatch.setattr(channels.advise, "analyse", lambda *a: {"overall_actions": ["INVENTED"]})
+    monkeypatch.setattr(channels.advise, "summarise", lambda *a: {"summary": ["INVENTED"], "key_takeaways": {}})
+    monkeypatch.setattr(channels.verify, "check", lambda *a: 1 / 0)
+    out, pdf, _ = channels.make({"status": "connected", "channel_id": CID}, "diagnosis", samples.START, samples.END, {})(lambda *a: None)
+    assert "INVENTED" not in json.dumps(out) and "INVENTED" not in pdf_text(pdf) and out["summary"] and "couldn't be checked" in out["notes"][-1]
+
+
+# ---------- the same check in the other tools ----------
+def notes_sample():
+    d = json.loads((S.REPO / "tools/audience/sample/comments.json").read_text())
+    look = {f"c{i}": audience.youtube.Comment(**x) for i, x in enumerate(d["comments"], 1)}
+    return json.loads((S.REPO / "tools/audience/sample/analysis.json").read_text()), d["video"], look
+
+
+def test_audience_notes_are_checked(monkeypatch):
+    from web.server.engines import check
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    rep, video, look = notes_sample()
+    good = json.loads(json.dumps(rep))
+    assert check.video_notes(rep, video, look)[0] == good                        # a true report isn't touched
+    q = rep["questions"]
+    q.append({"text": "Is it dishwasher safe?", "mentions": 4, "example_ids": ["c999"]})      # quotes a comment that doesn't exist
+    q[0]["mentions"] = 5000
+    rep["video_ideas"].append("Reach the 73,512 viewers who asked for part two.")
+    rep["sentiment"].update(positive_pct=80, neutral_pct=60, negative_pct=20)
+    out, note = check.video_notes(rep, video, look)
+    assert [x["text"] for x in out["questions"]] == [x["text"] for x in good["questions"]] and out["questions"][0]["mentions"] == len(look)
+    assert out["video_ideas"] == good["video_ideas"] and "2 lines were" in note
+    s = out["sentiment"]
+    assert s["positive_pct"] + s["neutral_pct"] + s["negative_pct"] == 100
+    audience.analyze.FeedbackReport.model_validate(out)
+
+
+def test_channel_notes_drop_invented_brands(monkeypatch):
+    from yt_feedback import channel_analyze
+    from web.server.engines import check
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    c = json.loads((S.REPO / "tools/audience/sample/channel.json").read_text())
+    p = json.loads((S.REPO / "tools/audience/sample/channel_profile.json").read_text())
+    look = channel_analyze.build_prompt(c["channel"], c["videos"], [audience.youtube.Comment(**x) for x in c["comments"]], c["analytics"])[1]
+    before = json.loads(json.dumps(p))
+    n = len(p["brand_mentions"])
+    p["brand_mentions"].append({"brand": "Zyntherra", "kind": "praises", "summary": "Viewers love it.", "mentions": 3, "example_ids": ["c1"]})
+    p["past_sponsors"].append({"brand": "Zyntherra", "video": "v1", "evidence": "description"})
+    out, _ = check.channel_notes(p, c["channel"], c["videos"], c["analytics"], look)
+    assert len(out["brand_mentions"]) == n and out == before
+    channel_analyze.ChannelProfile.model_validate(out)
+
+
+def test_comment_part_of_a_diagnosis_uses_real_likes(monkeypatch):
+    v = channels.voice
+    cs = [{"video": "a", "video_title": "Dal", "text": "How long does it keep?", "likes": 12, "reply_count": 0, "owner_replied": False, "date": ""},
+          {"video": "a", "video_title": "Dal", "text": "Where is the pan from?", "likes": 30, "reply_count": 1, "owner_replied": True, "date": ""}]
+    ai = {**AI, "summary": "People ask about storage. It has 48,000 fans.", "questions": ["How long does it keep?", "Why do 9,500 people love it?"],
+          "unanswered_highlights": [{"id": 1, "comment": "How long does it keep?", "why": "common"}, {"id": 0, "comment": "Where is the pan from?", "why": "x"}, {"id": 9, "comment": "Invented", "why": "x"}]}
+    monkeypatch.setattr(v, "call_claude", lambda p, *a, **k: '{"problems": [], "fixes": []}' if "last checker" in p or "failed a check" in p else json.dumps(ai))
+    d = v.analyse(cs, "Demo", "k")
+    assert d["summary"] == "People ask about storage." and d["questions"] == ["How long does it keep?"]
+    assert d["unanswered_highlights"] == [{"comment": "How long does it keep?", "why": "common", "likes": 12}]      # answered and invented ones are out
+
+
+def test_feed_matcher_suggestions_are_checked(monkeypatch):
+    from web.server.engines import check
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    rec = {"diagnosis": "Tandoor Tales covers the smoky step. Our title has 36 characters.", "titles": [{"title": "Smoky Butter Chicken", "why": "true"}, {"title": "Butter Chicken like Tandoor Tales", "why": "x"}, {"title": "B" * 120, "why": "x"}],
+           "tags": ["butter chicken", "tandoor tales"], "chapters": ["0:00 Start", "5:10 Gravy", "14:00 Serve"], "priority": ["Change the title.", "Copy what got 88,000 views."]}
+    prompt = "Title: Butter chicken\n## Packaging comparison\n- Title length (chars): ours 36 vs target 60\n"
+    out, r = check.match(json.loads(json.dumps(rec)), prompt, {"title": "Butter chicken", "duration_s": 372}, "marinate", ["Tandoor Tales"])
+    assert [t["title"] for t in out["titles"]] == ["Smoky Butter Chicken"] and out["tags"] == ["butter chicken"] and out["priority"] == ["Change the title."]
+    assert out["chapters"] == [] and out["diagnosis"] == rec["diagnosis"] and r["removed"] == 5
+    assert check.match({**rec, "chapters": ["0:00 Start", "5:10 Gravy"]}, prompt, {"title": "t", "duration_s": 372}, "", [])[0]["chapters"] == ["0:00 Start", "5:10 Gravy"]
+
+
+def test_reupload_verdicts_must_fit_the_measurements():
+    from web.server.engines import check
+    d = json.loads((S.REPO / "tools/reupload/sample/demo_scan.json").read_text())
+    good = json.dumps(d)
+    check.copies(d)
+    assert json.dumps(d) == good
+    d["matches"][0]["video"]["duration_s"] = 40                                   # a "full copy" of a 12 minute video
+    d["matches"][1]["explanation"] = "It copies 87,654 frames."
+    check.copies(d)
+    assert [m["copy_type"] for m in d["matches"][:2]] == ["unclear", "unclear"] and d["matches"][0]["combined"] == json.loads(good)["matches"][0]["combined"]
+
+
+def test_a_broken_check_holds_the_report_back():
+    from web.server.engines import check
+    with pytest.raises(check.ToolError):
+        check.safely(lambda: 1 / 0)

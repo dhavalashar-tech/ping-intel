@@ -6,6 +6,16 @@ import json
 from tools.pitch import voice as _v
 
 
+def _short(t, n=90):
+    """Cut a long title at a word, not in the middle of one."""
+    return t if len(t) <= n else t[:n].rsplit(" ", 1)[0].rstrip(" |,-") + "…"
+
+
+def ads_share(v):
+    """Share of a listed video's views that ads brought, when it was measured."""
+    return v["ad_views"] / v["views"] if v.get("views") and "ad_views" in v else 0
+
+
 def _vid(r, views_key="views"):
     try:
         v = int(float(r.get(views_key, 0) or 0))
@@ -16,9 +26,11 @@ def _vid(r, views_key="views"):
             return int(float(r.get(key, 0) or 0))
         except (TypeError, ValueError):
             return 0
+    ads = r.get("ad_views")
+    paid = {} if ads is None or ads != ads else {"ad_views": int(ads), "views_without_ads": max(v - int(ads), 0)}
     return {
         "video": str(r.get("video", "")),
-        "title": str(r.get("title") or r.get("video", ""))[:90],
+        "title": _short(str(r.get("title") or r.get("video", ""))),
         "views": v,
         "pct_viewed": round(float(r.get("averageViewPercentage", 0) or 0)),
         "engagement": round(float(r.get("engagement_rate", 0) or 0), 2),
@@ -27,6 +39,7 @@ def _vid(r, views_key="views"):
         "shares": _int("shares"),
         # Saves = videos added to any playlist (YouTube Analytics API: videosAddedToPlaylists)
         "saves": _int("videosAddedToPlaylists") or _int("saves"),
+        **paid,
     }
 
 
@@ -73,6 +86,11 @@ best (all-time and this period)? Which themes/styles should they make MORE of, a
 WRITING RULES (important — this report is read by the creator and is paid for):
 - Be PRECISE, never vague. Name the actual video titles and the actual numbers (views, % viewed). Write
   "'Shankarpali' still pulls 1.3M views three years on" — not "your older videos do well".
+- ADS: "ad_views" is how many of a video's views came from paid ads. Never call a video a success, a winner or a
+  model to copy because of views that ads bought. Say plainly when ads drove it, and judge it by "views_without_ads"
+  and by % viewed. If ads brought most of the period's views, say so.
+- Don't contradict yourself: never advise making more of something you tell them to stop, in any section.
+- Call a video a compilation or multi-dish only if its title lists several dishes. Write dates like "12 Sep 2026".
 - Talk like a person to the creator, warm and direct. No corporate filler, no hype words ("leverage",
   "unlock", "supercharge"), no empty praise.
 - Every action must say WHAT to do, on WHICH video or format, and roughly HOW or BY WHEN — concrete enough
@@ -93,18 +111,13 @@ DATA:
 
 
 def analyse(lists, start, end, api_key, model=None):
-    txt = _v.call_claude(PROMPT.format(start=start, end=end, data=json.dumps(lists, ensure_ascii=False)),
+    data = _v.ask_json(PROMPT.format(start=start, end=end, data=json.dumps(lists, ensure_ascii=False)),
                          api_key, model, max_tokens=2000)
-    data = json.loads(txt[txt.index("{"):txt.rindex("}") + 1])
     for label in ("Shorts", "Long-form"):
         d = data.get(label) or {}
         data[label] = {"analysis": str(d.get("analysis", "")), "actions": list(d.get("actions", []))}
     data["overall_actions"] = list(data.get("overall_actions", []))
     return data
-
-
-def _extract(txt):
-    return json.loads(txt[txt.index("{"):txt.rindex("}") + 1])
 
 
 SUMMARY_PROMPT = """You are a YouTube strategist writing the opening of a paid channel-diagnosis report for
@@ -116,6 +129,11 @@ WRITING RULES (this is paid, and read by the creator — get them right):
 - PRECISE, never vague. Use the real numbers and the real video titles from the data. Say "Views jumped
   4x after the 20 Nov ad push but only 2% came from your 472k subscribers" — not "reach grew but
   subscribers are low".
+- ADS: "ad_views" is how many of a video's views came from paid ads. Never call a video a success, a winner or a
+  model to copy because of views that ads bought. Say plainly when ads drove it, and judge it by "views_without_ads"
+  and by % viewed. If ads brought most of the period's views, say so.
+- Don't contradict yourself: never advise making more of something you tell them to stop, in any section.
+- Call a video a compilation or multi-dish only if its title lists several dishes. Write dates like "12 Sep 2026".
 - Talk like a person: warm, direct, honest. No corporate filler, no hype words, no empty praise.
 - Explain WHY a number matters for this channel, with a quick example where it helps.
 - Actions must be concrete: what to do, on which video/format, and roughly how or by when.
@@ -137,9 +155,8 @@ FACTS:
 def summarise(facts, start, end, api_key, model=None):
     """Whole-report performance summary + key action points. Returns
     {summary:[...], key_takeaways:{working, fixing, next_actions}}."""
-    txt = _v.call_claude(SUMMARY_PROMPT.format(start=start, end=end, facts=json.dumps(facts, ensure_ascii=False)),
+    d = _v.ask_json(SUMMARY_PROMPT.format(start=start, end=end, facts=json.dumps(facts, ensure_ascii=False)),
                          api_key, model, max_tokens=1800)
-    d = _extract(txt)
     summ = d.get("summary")
     if isinstance(summ, str):
         summ = [summ]
@@ -188,10 +205,9 @@ FACTS:
 
 def brand_fit(brand, about, facts, api_key, model=None):
     """Brand-suitability verdict for the Brand Pitch report."""
-    txt = _v.call_claude(
+    d = _v.ask_json(
         BRANDFIT_PROMPT.format(brand=brand or "(not named)", about=about or "", facts=json.dumps(facts, ensure_ascii=False)),
         api_key, model, max_tokens=1600)
-    d = _extract(txt)
     verdict = str(d.get("verdict", "")).strip() or "Partial fit"
     return {
         "verdict": verdict,

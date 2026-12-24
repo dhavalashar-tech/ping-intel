@@ -8,6 +8,7 @@ from reupload_finder.youtube import YouTubeClient, extract_video_id
 from .. import settings as S, store
 from ..jobs import ToolError
 from ..settings import env
+from . import check
 
 
 def scan(url: str, first_platform: str, first_date: str, skip: list[str], languages: str, transcript: str):
@@ -26,6 +27,7 @@ def scan(url: str, first_platform: str, first_date: str, skip: list[str], langua
         n = len(pipeline.STEPS)
         res = pipeline.scan(url, deps, opts, owner_transcript=owner, progress=lambda i, msg: say(msg, (i + .5) / n))
         d = res.to_dict()
+        check.safely(lambda: check.copies(d))
         notes = []
         if ai is None:
             notes.append("The Claude key is missing, so this scan searched by title only and has no AI verdicts.")

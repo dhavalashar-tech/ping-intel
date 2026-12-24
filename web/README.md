@@ -83,3 +83,7 @@ In the Google Cloud OAuth client add two redirect addresses: `https://YOUR-APP.s
 5. Put both in the server's settings or Streamlit Secrets (above the first `[section]`): `DRIVE_COPY_URL` and `DRIVE_COPY_KEY`. Restart, then press Test the keys on the Admin page.
 
 "Anyone" only means the app can reach it without a Google sign-in; requests without the key are refused. The script deletes copies 30 days after the report was made, every night, even if the app is off.
+
+## The check before a report is released
+
+`tools/pitch/verify.py` (rules) and `web/server/engines/check.py` (the other tools) compare the AI's text with the data it came from, have wrong lines corrected, check again and take out what still fails. It costs one to three extra Claude calls per report. `INFO` logs under `ping_intel` say why a line was removed: if the same reason keeps coming back, turn it into a rule there and add a test. Known gaps: a percentage that is real but belongs to another video, "about how many comments" counts (the AI's estimate), and whether advice is good advice.

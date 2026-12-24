@@ -49,7 +49,9 @@ def video_titles(creds, video_ids):
     return titles
 
 
-SHORTS_MAX_SECONDS = 180   # YouTube Shorts can be up to 3 minutes
+SHORTS_MAX_SECONDS = 180          # up to 3 minutes, but only for uploads since the date below
+SHORTS_3_MIN_SINCE = "2024-10-15"  # before this a Short was at most 60 seconds
+SHORTS_SINCE = "2020-09-01"        # Shorts didn't exist before: an old short clip is a normal video
 
 
 def _seconds(iso):
@@ -80,8 +82,8 @@ def video_format(detail):
         return "Unknown"
     if detail.get("live"):
         return "Live"
-    secs = detail.get("seconds")
-    if secs is not None and secs <= SHORTS_MAX_SECONDS:
+    secs, pub = detail.get("seconds"), str(detail.get("published") or "9999")[:10]
+    if secs is not None and pub >= SHORTS_SINCE and secs <= (SHORTS_MAX_SECONDS if pub >= SHORTS_3_MIN_SINCE else 60):
         return "Short"
     return "Long-form"
 

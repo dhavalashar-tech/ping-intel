@@ -119,8 +119,17 @@ def _money(v):
         return "–"
 
 
+def _today():
+    """Today in India. The server's own clock runs on UTC, which is still yesterday until 5:30 in the morning."""
+    return dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
+
+
 class Report(FPDF):
     footer_text = ""
+
+    def multi_cell(self, *a, **k):
+        k.setdefault("align", "L")          # justified text leaves uneven gaps after bullets
+        return super().multi_cell(*a, **k)
 
     def footer(self):
         self.set_y(-12)
@@ -220,8 +229,10 @@ def _table_head(pdf, headers, widths, aligns):
 
 def _table(pdf, headers, rows, widths, aligns, wrap=()):
     """Table with zebra rows. Columns listed in `wrap` (by index) wrap onto several lines; others are clipped."""
-    _table_head(pdf, headers, widths, aligns)
     line_h = 4.4
+    if pdf.get_y() + 21 > 272:          # never leave a header alone at the bottom of a page
+        pdf.add_page()
+    _table_head(pdf, headers, widths, aligns)
     for i, row in enumerate(rows):
         lines = 1
         for j in wrap:
@@ -290,7 +301,8 @@ def _bullets(pdf, title, items):
 
 
 def _voice(pdf, v, label="", pitch=False):
-    pdf.add_page()
+    if pdf.get_y() > (150 if _DIAG else 60):
+        pdf.add_page()
     _section(pdf, "Audience Voice: what viewers are saying" + (f" ({label})" if label else ""))
     st = v.get("stats", {})
     pdf.set_font("Noto", size=8)
@@ -384,7 +396,7 @@ def _usp(pdf, life, u, pitch=False):
                 pdf.set_font("Noto", "B", 8.5)
                 pdf.set_text_color(40, 40, 40)
                 pdf.set_x(pdf.l_margin + 2)
-                pdf.multi_cell(0, 4.6, f"\u2022  {c.get('category', '')} ({c.get('share_of_top_views_pct', '')}% of top-50 views)",
+                pdf.multi_cell(0, 4.6, f"\u2022  {c.get('category', '')}" + (f" ({c['share_of_top_views_pct']}% of top-50 views)" if c.get("share_of_top_views_pct") else ""),
                                new_x="LMARGIN", new_y="NEXT")
                 pdf.set_font("Noto", size=8.5)
                 pdf.set_x(pdf.l_margin + 6)
@@ -655,9 +667,7 @@ def _annotated_daily_chart(daily, uploads, color, ad_heavy=False, paid=None):
     for n, i in enumerate(dips):
         ax.annotate(f"{xd[i]:%d %b} dip · {_cause(xd[i], uploads, ad_heavy, paid, dip=True)}", (xd[i], y[i]),
                     xytext=(0, -12 - 9 * n), textcoords="offset points", ha="center", fontsize=6.5, color="#555555")
-    ax.set_ylim(bottom=0, top=y.max() + span * 0.22)
-    ax.set_title("Daily views — uploads marked, peaks and dips labelled", loc="left", fontsize=10,
-                 color="#112A8C", fontweight="bold")
+    ax.set_ylim(bottom=-y.max() * (.14 if dips else 0), top=y.max() + span * 0.32)      # room for the dip labels
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
     ax.spines["left"].set_color("#cccccc")
@@ -1006,7 +1016,7 @@ def summary_points(data, start, end, voice=None, pitch=False):
 
     cw = u.get("content_that_works") or []
     if cw:
-        pts.append(("What works best", "; ".join(f"{c.get('category')} ({c.get('share_of_top_views_pct')}% of top views)"
+        pts.append(("What works best", "; ".join(f"{c.get('category')}" + (f" ({c['share_of_top_views_pct']}% of top views)" if c.get("share_of_top_views_pct") else "")
                                                  for c in cw[:3]) + "."))
     rec = data.get("recent")
     if rec is not None and not rec.empty:
@@ -1113,7 +1123,7 @@ def brand_fit(data, voice=None):
 def _closing(pdf, data, voice, title, contact_email, booking_link, prepared_by):
     pdf.add_page()
     _section(pdf, f"Partnering with {title}")
-    tiles, _ = safe_summary(data, dt.date.today(), dt.date.today(), voice, True)
+    tiles, _ = safe_summary(data, _today(), _today(), voice, True)
     keep = [t for t in tiles if not t[0].lower().startswith(("views (period)", "watch hours"))]
     if keep:
         _tiles(pdf, keep[:4], per_row=min(4, len(keep[:4])))
@@ -1334,6 +1344,8 @@ def _sec_usp(pdf, data):
         pdf.ln(3)
     fm = life.get("formats")
     if fm is not None and not fm.empty:
+        if pdf.get_y() + 32 > pdf.page_break_trigger:      # keep the heading with its tiles
+            pdf.add_page()
         _heading(pdf, "Where lifetime views come from")
         pdf.ln(1)
         total = fm["views"].sum() or 1
@@ -1404,7 +1416,10 @@ def _fmt_list_table(pdf, rows, cross_titles, shorts, today, metric_label="Views"
     widths = [full * ((1 - used) if w is None else w) for _, _, w, _ in spec]
     body = []
     for i, v in enumerate(rows, 1):
-        title = v["title"] + ("  — " + cross_titles[v["title"]] if v["title"] in cross_titles else "")
+        ads = v["ad_views"] / v["views"] if v.get("views") and "ad_views" in v else 0
+        tags = [f"{ads:.0%} of these views came from ads"] if ads >= .3 else []
+        tags += [cross_titles[v["title"]]] if v["title"] in cross_titles else []
+        title = v["title"] + ("  — " + ". ".join(tags) if tags else "")
         row = []
         for h, _, _, fn in spec:
             row.append(i if h == "#" else title if h == "Video" else fn(v))
@@ -1428,17 +1443,18 @@ def _sec_format(pdf, data, label, num):
     if not any([all_time, top_period, recent]):
         return
     shorts = label == "Shorts"
-    today = dt.date.today()
-    sub = ("Shorts only (3 minutes or less). Same three lists as long-form, plus Shorts-specific metrics."
+    today = _today()
+    sub = ("Up to 1 minute, or up to 3 minutes for uploads since 15 October 2024."
            if shorts else
-           "Videos longer than 3 minutes only. Best ever, best this period, and latest uploads.")
+           "All other videos, including short clips from before YouTube had Shorts.")
+    if pdf.get_y() > 215:
+        pdf.add_page()
     _num_section(pdf, num, f"{label} performance", sub)
     if shorts:
         pdf.set_font("Noto", size=7.8)
         pdf.set_text_color(*GREY)
-        pdf.multi_cell(0, 4, "Saves = times a video was added to a playlist; Shares = times it was sent to "
-                             "someone. Stayed to watch (swipe rate) is a YouTube Studio metric, not in the API — it "
-                             "is added as a column once a Studio export is uploaded.", new_x="LMARGIN", new_y="NEXT")
+        pdf.multi_cell(0, 4, "Saves = times a video was added to a playlist. Shares = times it was sent to someone.",
+                       new_x="LMARGIN", new_y="NEXT")
         pdf.ln(1)
     period_titles = {v["title"] for v in top_period}
     all_titles = {v["title"] for v in all_time}
@@ -1590,7 +1606,7 @@ def _sec_traffic(pdf, data):
         apv = _dur(round(m * 60 / v)) if v else "—"
         rows.append((name, _n(v), f"{v / total:.1%}", _n(m / 60), apv))
     _table(pdf, ["Source", "Views", "Share", "Watch hrs", "Avg watch / view"], rows[:10],
-           [full * .40, full * .14, full * .12, full * .14, full * .20], ["L", "R", "R", "R", "R"])
+           [full * .40, full * .14, full * .12, full * .14, full * .20], ["L", "R", "R", "R", "R"], wrap=(0,))
     ads = _paid_share(data)
     tells = ["Avg watch per view shows which sources bring real viewers and which bring quick taps."]
     if ads >= .1:
@@ -1653,6 +1669,8 @@ def _sec_audience(pdf, data):
                 continue
             rows.append([_age(age)] + [f"{r[g]:.1f}%" for g in genders] + [f"{r.sum():.1f}%"])
         n = len(genders) + 2
+        if pdf.get_y() + 14 + 6.5 * len(rows) > 272:
+            pdf.add_page()
         _heading(pdf, "Age and gender")
         _table(pdf, ["Age group"] + [labels[g] for g in genders] + ["Total"], rows,
                [full / n] * n, ["L"] + ["R"] * (n - 1))
@@ -1697,6 +1715,20 @@ def _sec_summary(pdf, data):
     if fixing:
         _box(pdf, "What needs fixing", RED, ROSE, fixing[:3])
     _key_actions(pdf, data, nexts)
+    _checked(pdf, data)
+
+
+def checked_note(data):
+    n = (data.get("checks") or {}).get("facts")
+    return (f"Before this report was released, {n:,} numbers and video titles in the written advice were compared with YouTube's data. "
+            "The advice itself is written by AI, so use your judgement before a big change.") if n else ""
+
+
+def _checked(pdf, data):
+    if checked_note(data):
+        pdf.set_font("Noto", size=7.5)
+        pdf.set_text_color(*GREY)
+        pdf.multi_cell(0, 4, checked_note(data), new_x="LMARGIN", new_y="NEXT")
 
 
 def _key_actions(pdf, data, nexts):
@@ -1742,7 +1774,7 @@ def _sec_cta(pdf, data, contact_email, booking_link):
     pdf.set_xy(pdf.l_margin + 6, y + 5)
     pdf.set_font("Noto", "B", 8)
     pdf.set_text_color(143, 220, 255)
-    pdf.cell(0, 5, "10 · TALK TO AN EXPERT", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 5, "TALK TO AN EXPERT", new_x="LMARGIN", new_y="NEXT")
     pdf.set_x(pdf.l_margin + 6)
     pdf.set_font("Noto", "B", 15)
     pdf.set_text_color(255, 255, 255)
@@ -1808,6 +1840,46 @@ def _brand_fit(pdf, data, brand):
     pdf.ln(1)
 
 
+def plain_summary(data):
+    """The written summary from the numbers alone, for when the AI one couldn't be made. Same shape as advise.summarise."""
+    row, ch, org, lo = data["totals"].iloc[0], changes(data), organic_views(data), loyalty(data)
+    title = ((data.get("info") or {}).get("snippet") or {}).get("title", "This channel")
+
+    def move(k):
+        return "" if k not in ch else ", the same as the period before" if ch[k] == 0 else \
+            f", {'up' if ch[k] > 0 else 'down'} {abs(ch[k]):,}% on the period before"
+    first = f"{title} had {_n(row['views'])} views in this period{move('views')}."
+    good, bad = [], []
+    if org is not None:
+        first += f" Ads brought {_paid_share(data):.0%} of them. Without ads there were {_n(org)} views{move('organic')}."
+    vids = [v for x in (data.get("strategy_lists") or {}).values() for v in x.get("top_period", [])]
+    best = max(vids, key=lambda v: v.get("views_without_ads", v["views"]), default=None)
+    paid = max((v for v in vids if v.get("ad_views", 0) >= .5 * max(v["views"], 1)), key=lambda v: v["views"], default=None)
+    second = ""
+    if paid:
+        second = (f"The most viewed video, '{paid['title']}', got {_n(paid['ad_views'])} of its {_n(paid['views'])} views from ads, "
+                  "so its number shows the ad budget more than what viewers chose.")
+        bad.append(f"'{paid['title']}' depends on ads: {_n(paid['views_without_ads'])} views came without them.")
+    if best and best is not paid:
+        good.append(f"'{best['title']}' brought {_n(best.get('views_without_ads', best['views']))} views in this period"
+                    + (" without ads." if "ad_views" in best else "."))
+    for k, name in (("organic" if org is not None else "views", "Views without ads" if org is not None else "Views"), ("watch", "Watch time")):
+        if ch.get(k):
+            (good if ch[k] > 0 else bad).append(f"{name} {'rose' if ch[k] > 0 else 'fell'} {abs(ch[k]):,}% on the period before.")
+    t = data.get("traffic")
+    if t is not None and not t.empty:
+        s = t[t.iloc[:, 0].astype(str) == "YT_SEARCH"]["views"].sum() / (t["views"].sum() or 1)
+        if s >= .15:
+            good.append(f"YouTube search brings {s:.0%} of views, so titles and topics are being found.")
+    if lo.get("engaged_rate") is not None:
+        (good if lo["engaged_rate"] >= .5 else bad).append(f"{lo['engaged_rate']:.0%} of views went past the first few seconds.")
+    if lo.get("sub_views") is not None and lo["sub_views"] < .1:
+        bad.append(f"Subscribers bring only {lo['sub_views']:.0%} of views.")
+    steps = (data.get("advice") or {}).get("overall_actions", [])[:5]
+    return {"summary": [x for x in (first, second) if x],
+            "key_takeaways": {"working": good[:3], "fixing": bad[:3], "next_actions": [{"text": str(a)} for a in steps]}}
+
+
 def report_facts(data, start, end):
     """A compact, JSON-able digest of the whole report — fed to advise.summarise and advise.brand_fit
     so the AI can write a precise summary and judge brand fit from real numbers."""
@@ -1839,11 +1911,13 @@ def report_facts(data, start, end):
     sl = data.get("strategy_lists") or {}
     if sl:
         def topn(label, key):
-            return [{"title": v["title"], "views": v["views"]} for v in (sl.get(label, {}).get(key, []) or [])[:5]]
+            return [{k: v[k] for k in ("title", "views", "ad_views", "views_without_ads") if k in v} for v in (sl.get(label, {}).get(key, []) or [])[:5]]
         f["top_longform_all_time"] = topn("Long-form", "all_time")
         f["top_shorts_all_time"] = topn("Shorts", "all_time")
         f["recent_longform_uploads"] = topn("Long-form", "recent")
         f["recent_shorts_uploads"] = topn("Shorts", "recent")
+        f["top_longform_this_period"] = topn("Long-form", "top_period")
+        f["top_shorts_this_period"] = topn("Shorts", "top_period")
     tr = data.get("traffic")
     if tr is not None and not tr.empty:
         tot = tr["views"].sum() or 1
@@ -1951,7 +2025,7 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
     pdf.cell(0, 5, f"Period: {start:%d %b %Y} – {end:%d %b %Y}     Channel ID: {channel_id}",
              new_x="LMARGIN", new_y="NEXT")
     who = f"Prepared for {prepared_for} by {prepared_by}" if prepared_for else f"Prepared by {prepared_by}"
-    pdf.cell(0, 5, f"{who} on {dt.date.today():%d %b %Y}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 5, f"{who} on {_today():%d %b %Y}", new_x="LMARGIN", new_y="NEXT")
     pdf.set_y(52)
 
     if not pitch:
@@ -1961,6 +2035,7 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
     if show_summary:
         if pitch:
             _summary(pdf, data, start, end, voice, pitch)
+            _checked(pdf, data)
         else:
             _actions(pdf, data)
         if pdf.page_no() == 1 and pdf.get_y() > 150:
