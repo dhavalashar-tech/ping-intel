@@ -21,6 +21,8 @@ REPO = Path(__file__).resolve().parent.parent
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 EMAIL = "demo@pingnetwork.in"
+# Streamlit turns scrolling off for the embedded page itself, so its body does the scrolling instead.
+SCROLL = "<style>html{height:100%;overflow:hidden}body{height:100vh;height:100dvh;overflow:hidden auto;-webkit-overflow-scrolling:touch}</style>"
 
 st.set_page_config(page_title="PING Intel", page_icon=str(REPO / "web/static/ping-logo.png"), layout="wide", initial_sidebar_state="collapsed")
 st.html("""<style>
@@ -72,7 +74,7 @@ def start(origin: str):
     shutil.copytree(REPO / "web/static", page)
     shutil.copy(REPO / "director/stage.js", page)
     html = (page / "index.html").read_text(encoding="utf-8").replace("{{ROOT}}", ".").replace("{{NOTICE}}", "")
-    (page / "index.html").write_text(html.replace('<script src="./app.js">', '<script src="./stage.js"></script>\n<script src="./app.js">'), encoding="utf-8")
+    (page / "index.html").write_text(html.replace("</head>", SCROLL + "</head>").replace('<script src="./app.js">', '<script src="./stage.js"></script>\n<script src="./app.js">'), encoding="utf-8")
     return main.app, store, st.components.v1.declare_component("ping_intel", path=str(page))
 
 

@@ -452,6 +452,7 @@ async function route() {
   frame(t?.id || s?.id || id);
   document.title = `${(t || s)?.name || (id === 'admin' ? 'Admin' : 'Five tools for YouTube channels')} | PING Intel`;
   scrollTo(0, 0);
+  document.body.scrollTop = 0;                     // the Streamlit version scrolls the body
   try {
     if (STAGE && id === 'signin') stageSignIn();
     else if (MESSAGES[id]) show(h('div.wrap.body', null, h('p.lead', null, MESSAGES[id]), id !== 'connected' && id !== 'invite-used' ? h('div', null, signIn()) : null));
