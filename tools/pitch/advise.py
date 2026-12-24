@@ -17,6 +17,7 @@ def _vid(r, views_key="views"):
         except (TypeError, ValueError):
             return 0
     return {
+        "video": str(r.get("video", "")),
         "title": str(r.get("title") or r.get("video", ""))[:90],
         "views": v,
         "pct_viewed": round(float(r.get("averageViewPercentage", 0) or 0)),

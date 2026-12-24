@@ -207,7 +207,7 @@ def test_matcher_and_experiment(server, monkeypatch):
 
 def test_ranks(server, monkeypatch):
     monkeypatch.setattr(matcher.search, "resolve_channel", lambda *a: {"id": CID, "title": "IFN"})
-    monkeypatch.setattr(matcher.search, "search_page_results", lambda kw, gl: [{"position": 1, "title": "t", "channel": "IFN", "channel_id": CID, "video_id": "v"}])
+    monkeypatch.setattr(matcher.search, "search_page_results", lambda kw, gl, **k: [{"position": 1, "title": "t", "channel": "IFN", "channel_id": CID, "video_id": "v"}])
     j = finish(signed_in(server), server.post("/intel/api/matcher/ranks", json={"channel": "@ifn", "keywords": ["dal"]}, headers=H))
     assert j["status"] == "done" and j["result"]["rows"][0]["our_best_position"] == 1
     assert j["result"]["rows"][0]["top"] == {"video_id": "v", "title": "t", "channel": "IFN", "channel_id": CID, "views_text": ""}
@@ -250,6 +250,9 @@ def test_connect_then_pitch_and_diagnosis(server, monkeypatch):
     d = samples.channel_data()
 
     def rep(cr, s, e, metrics, dimensions=None, filters=None, **k):
+        if s < "2026-11-01" and dimensions in (None, "insightTrafficSourceType"):      # the period before
+            assert (s, e) == ("2026-10-04", "2026-10-31")
+            return d["prev_totals"] if dimensions is None else d["traffic"][["insightTrafficSourceType", "views"]].copy()
         if metrics == "views,engagedViews":
             return d["engaged"]
         key = {None: "totals", "subscribedStatus": "subs_split", "day": "daily", "video": "videos", "creatorContentType": "formats", "insightTrafficSourceType": "traffic",
@@ -401,3 +404,54 @@ def test_rank_checks_have_their_own_limit(server, monkeypatch):
     use = c.get("/intel/api/me").json()["usage"]
     assert use["ranks"] == {"used": 2, "limit": 2} and use["matcher"] == {"used": 1, "limit": 1}
     assert len(c.get("/intel/api/jobs?tool=matcher").json()["jobs"]) == 3
+
+
+def test_changes_against_the_period_before():
+    from tools.pitch import report
+    T = lambda ad, org: pd.DataFrame([{"insightTrafficSourceType": "ADVERTISING", "views": ad}, {"insightTrafficSourceType": "YT_SEARCH", "views": org}])  # noqa: E731
+    R = lambda v, m, k: pd.DataFrame([{"views": v, "estimatedMinutesWatched": m, "likes": k, "comments": 0, "shares": 0}])  # noqa: E731
+    d = {"totals": R(1000, 600, 10), "prev_totals": R(500, 600, 10), "traffic": T(700, 300), "prev_traffic": T(100, 400)}
+    assert report.changes(d) == {"views": 100, "watch": 0, "engagement": -1.0, "organic": -25}      # ads hid a real drop
+    assert report.organic_views(d) == 300 and report.organic_views({"traffic": T(1, 99)}) is None
+    assert report.changes({"totals": R(1, 1, 1)}) == {} and "views" not in report.changes({**d, "prev_totals": R(0, 0, 0)})
+
+
+def test_find_channel(monkeypatch):
+    from sfm import search
+    seen = []
+    monkeypatch.setattr(search, "resolve_channel", lambda q, k: seen.append(q) or {"id": CID, "title": "IFN"})
+    assert channels.find(f"https://www.youtube.com/channel/{CID}/videos") == (CID, "") and channels.find(f" {CID} ") == (CID, "") and not seen
+    for x in ("@indiafoodnetwork", "https://www.youtube.com/@indiafoodnetwork/videos", "indiafoodnetwork"):
+        assert channels.find(x) == (CID, "IFN")
+    assert set(seen) == {"@indiafoodnetwork"}
+    with pytest.raises(channels.ToolError):
+        channels.find("https://example.com/x y")
+
+
+def test_rank_goes_past_the_first_page(monkeypatch):
+    from sfm import search
+    vid = lambda i: {"videoRenderer": {"videoId": f"v{i:03}", "title": {"simpleText": f"T{i}"}, "ownerText": {"runs": [{"text": "IFN" if i == 47 else "X", "navigationEndpoint": {"browseEndpoint": {"browseId": CID if i == 47 else "UCx"}}}]}}}  # noqa: E731
+    more = lambda t: {"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": t, "request": "CONTINUATION_REQUEST_TYPE_SEARCH"}}}}  # noqa: E731
+    asked, broken = [], []
+
+    class R:
+        status_code, text = 200, '"INNERTUBE_CLIENT_VERSION":"2.2026"'
+        def __init__(self, d=None): self.d = d
+        def raise_for_status(self):
+            if broken: raise search.requests.HTTPError("429")
+        def json(self): return self.d
+
+    def post(url, json, **k):
+        n = int(json["continuation"]); asked.append(n)
+        return R({"onResponseReceivedCommands": [{"appendContinuationItemsAction": {"continuationItems": [vid(i) for i in range(n, n + 20)] + [more(str(n + 20))]}}]})
+    monkeypatch.setattr(search.time, "sleep", lambda s: None)
+    monkeypatch.setattr(search.requests, "get", lambda *a, **k: type("G", (R,), {"raise_for_status": lambda s: None})())
+    monkeypatch.setattr(search, "extract_initial_data", lambda t: {"contents": [vid(i) for i in range(1, 21)] + [more("21")]})
+    monkeypatch.setattr(search.requests, "post", post)
+    row = search.check_keywords(["dal"], "live", CID, "IFN")[0]
+    assert row["our_best_position"] == 47 and asked == [21, 41]                      # stops once found
+    row = search.check_keywords(["dal"], "live", "UCnobody", "Nobody")[0]
+    assert row["our_best_position"] is None and row["results_checked"] == 100
+    broken.append(1)
+    row = search.check_keywords(["dal"], "live", CID, "IFN")[0]
+    assert row["results_checked"] == 20 and not row["error"]                         # honest about how far it got

@@ -336,7 +336,7 @@ def channel_list(u=Depends(current_user)):
 
 
 class Invite(BaseModel):
-    channel_id: str
+    channel_id: str = Field(min_length=2, max_length=200)          # an ID, an @handle or a link
     owner_email: str = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=200)
     note: str = Field("", max_length=200)
     revenue: bool = False
@@ -348,14 +348,12 @@ def channel_invite(b: Invite, u=Depends(current_user)):
         raise HTTPException(403, "Only the Ping team can invite channels.")
     channels.need()
     auth.need_google()
-    cid = b.channel_id.strip()
-    if not channels.CHANNEL_ID.match(cid):
-        raise ToolError("A channel ID starts with UC and has 24 characters. Find it in YouTube Studio, Settings, Channel, Advanced settings.")
+    cid, title = channels.find(b.channel_id)
     old = pitch_db.get_channel(cid)
     if old and old["status"] == "connected":
         raise ToolError("This channel is already connected.")
     pitch_db.upsert_channel(cid, b.owner_email, u["email"], b.note)
-    return {"link": S.INVITE_URL + pitch_db.create_invite(cid, b.revenue)}
+    return {"link": S.INVITE_URL + pitch_db.create_invite(cid, b.revenue), "channel": title or cid}
 
 
 @app.post("/api/channels/connect")

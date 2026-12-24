@@ -533,6 +533,48 @@ def _paid_share(data):
     return float(t[t.iloc[:, 0].astype(str) == "ADVERTISING"]["views"].sum() / (t["views"].sum() or 1))
 
 
+def changes(data):
+    """How this period compares with the same number of days just before it. Percent, except engagement (points)."""
+    def row(k):
+        d = data.get(k)
+        return None if d is None or getattr(d, "empty", True) else d.iloc[0]
+
+    def organic(k):
+        t = data.get(k)
+        if t is None or getattr(t, "empty", True):
+            return None
+        return float(t[t.iloc[:, 0].astype(str) != "ADVERTISING"]["views"].sum())
+
+    def pct(new, old):
+        return round((new - old) / old * 100) if old else None
+    now, old, out = row("totals"), row("prev_totals"), {}
+    if now is None or old is None:
+        return out
+    out["views"] = pct(now["views"], old["views"])
+    out["watch"] = pct(now["estimatedMinutesWatched"], old["estimatedMinutesWatched"])
+    er = [(max(r["likes"], 0) + r["comments"] + r["shares"]) / r["views"] * 100 if r["views"] else None for r in (now, old)]
+    if None not in er:
+        out["engagement"] = round(er[0] - er[1], 2)
+    a, b = organic("traffic"), organic("prev_traffic")
+    if a is not None and b:
+        out["organic"] = pct(a, b)
+    return {k: float(v) if k == "engagement" else int(v) for k, v in out.items() if v is not None}
+
+
+def organic_views(data):
+    """Views that did not come from ads, or None when ads are too small a part to matter."""
+    if _paid_share(data) < .1:
+        return None
+    t = data["traffic"]
+    return int(t[t.iloc[:, 0].astype(str) != "ADVERTISING"]["views"].sum())
+
+
+def change_text(v, unit="%"):
+    if unit == "%":
+        return "same as before" if v == 0 else f"{v:+,}% vs the period before"
+    return "same as before" if abs(v) < .01 else f"{v:+.2f} points vs before"
+
+
 def _paid_by_day(data):
     """{day: share of that day's views that came from ads}, from YouTube's own daily traffic sources."""
     t = data.get("traffic_daily")
@@ -1227,10 +1269,12 @@ def _sec_snapshot(pdf, data, start, end):
         eng = f"{_n(lo['engaged'])}" if "engaged" in lo else "—"
         eng_note = f"{lo['engaged_rate']:.0%} kept watching" if "engaged" in lo else ""
         er = (row["likes"] + row["comments"] + row["shares"]) / max(row["views"], 1) * 100
-        period = [("Views", _n(row["views"])),
-                  ("Watch hours", _n(row["estimatedMinutesWatched"] / 60)),
+        ch, org = changes(data), organic_views(data)
+        note = {k: change_text(v, "pt" if k == "engagement" else "%") for k, v in ch.items()}
+        period = [("Views", _n(row["views"]), note.get("views", "")),
+                  ("Watch hours", _n(row["estimatedMinutesWatched"] / 60), note.get("watch", "")),
                   ("Engaged views", eng, eng_note),
-                  ("Engagement rate", f"{er:.2f}%")]
+                  ("Engagement rate", f"{er:.2f}%", note.get("engagement", ""))]
     fm = data.get("formats")
     shorts_share = ""
     if fm is not None and not fm.empty:
@@ -1247,6 +1291,8 @@ def _sec_snapshot(pdf, data, start, end):
     cities = data.get("cities")
     top_city = cities["city"].iloc[0] if cities is not None and not cities.empty else ""
     row2 = []
+    if row is not None and org is not None:
+        row2.append(("Views without ads", _n(org), note.get("organic", "")))
     if women:
         row2.append(("Women viewers", women))
     if top_city:
@@ -1774,6 +1820,11 @@ def report_facts(data, start, end):
         f["this_period"] = {"views": int(r.get("views", 0)),
                             "watch_hours": round(r.get("estimatedMinutesWatched", 0) / 60),
                             "engagement_rate_pct": round(er, 2)}
+    ch, org = changes(data), organic_views(data)
+    if ch:
+        f["change_vs_previous_period"] = {f"{k}_{'points' if k == 'engagement' else 'pct'}": v for k, v in ch.items()}
+    if org is not None:
+        f["views_without_ads"] = org
     f["lifetime"] = {"subscribers": int(info.get("subscriberCount", 0) or 0),
                      "total_views": int(info.get("viewCount", 0) or 0),
                      "videos": int(info.get("videoCount", 0) or 0)}

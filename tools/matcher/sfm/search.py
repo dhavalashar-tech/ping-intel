@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import random
+import re
 import string
 import time
 
@@ -44,16 +45,13 @@ def keyword_ideas(seed: str, deep: bool = False, gl: str = "IN", progress=None) 
 
 
 # ---------- Rank: live search page (free, matches what logged-out viewers see) ----------
-def search_page_results(keyword: str, gl: str = "IN", hl: str = "en") -> list[dict]:
-    r = requests.get(
-        "https://www.youtube.com/results",
-        params={"search_query": keyword, "gl": gl, "hl": hl},
-        headers=HEADERS, cookies=COOKIES, timeout=20,
-    )
-    r.raise_for_status()
-    data = extract_initial_data(r.text)
-    out, seen = [], set()
-    for n in _walk(data.get("contents", data)):
+def _add_results(data, out: list[dict], seen: set) -> str:
+    """Append the videos in one page of results. Returns the token for the next page, or ""."""
+    token = ""
+    for n in _walk(data):
+        cmd = ((n.get("continuationItemRenderer") or {}).get("continuationEndpoint") or {}).get("continuationCommand") or {}
+        if cmd.get("token") and cmd.get("request", "").endswith("_SEARCH"):
+            token = cmd["token"]
         v = n.get("videoRenderer")
         if not v or not v.get("videoId") or v["videoId"] in seen:
             continue
@@ -67,7 +65,34 @@ def search_page_results(keyword: str, gl: str = "IN", hl: str = "en") -> list[di
                            .get("navigationEndpoint", {}).get("browseEndpoint", {}).get("browseId", "")),
             "views_text": _text(v.get("viewCountText")),
         })
-    return out
+    return token
+
+
+def search_page_results(keyword: str, gl: str = "IN", hl: str = "en", depth: int = 0, found=None) -> list[dict]:
+    """The first page (about 20 videos). With depth, keeps loading more, as scrolling does, until found(results) or depth."""
+    r = requests.get(
+        "https://www.youtube.com/results",
+        params={"search_query": keyword, "gl": gl, "hl": hl},
+        headers=HEADERS, cookies=COOKIES, timeout=20,
+    )
+    r.raise_for_status()
+    data = extract_initial_data(r.text)
+    out, seen = [], set()
+    token = _add_results(data.get("contents", data), out, seen)
+    ver = re.search(r'"INNERTUBE_CLIENT_VERSION":"([\d.]+)"', r.text)
+    pages = 0
+    while depth and ver and token and len(out) < depth and pages < 10 and not (found and found(out)):
+        time.sleep(random.uniform(0.6, 1.2))
+        pages += 1
+        try:
+            m = requests.post("https://www.youtube.com/youtubei/v1/search", params={"prettyPrint": "false"},
+                              json={"context": {"client": {"clientName": "WEB", "clientVersion": ver[1], "gl": gl, "hl": hl}},
+                                    "continuation": token}, headers=HEADERS, cookies=COOKIES, timeout=20)
+            m.raise_for_status()
+            token = _add_results(m.json().get("onResponseReceivedCommands", []), out, seen)
+        except (requests.RequestException, ValueError):
+            break                       # keep what we have; results_checked says how far we got
+    return out[:depth] if depth else out
 
 
 # ---------- Rank: Data API search (official, 100 quota units per call) ----------
@@ -123,12 +148,13 @@ def our_ranks(results: list[dict], channel_id: str = "", channel_title: str = ""
 
 
 def check_keywords(keywords: list[str], method: str, channel_id: str, channel_title: str,
-                   api_key: str = "", gl: str = "IN", progress=None) -> list[dict]:
-    """Rank check for many keywords. method = 'live' or 'api'."""
+                   api_key: str = "", gl: str = "IN", progress=None, depth: int = 100) -> list[dict]:
+    """Rank check for many keywords. method = 'live' (down to `depth`) or 'api'."""
     rows = []
     for i, kw in enumerate(keywords):
         try:
-            res = search_api_results(kw, api_key, gl=gl) if method == "api" else search_page_results(kw, gl=gl)
+            res = search_api_results(kw, api_key, gl=gl) if method == "api" else search_page_results(
+                kw, gl=gl, depth=depth, found=lambda out: our_ranks(out, channel_id, channel_title))
             mine = our_ranks(res, channel_id, channel_title)
             top = res[0] if res else {}
             rows.append({

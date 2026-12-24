@@ -36,6 +36,23 @@
    "49%"
   ]
  ],
+ "changes": {
+  "Views (period)": {
+   "text": "+12% vs the period before",
+   "up": true,
+   "down": false
+  },
+  "Watch hours": {
+   "text": "+8% vs the period before",
+   "up": true,
+   "down": false
+  },
+  "Engagement rate": {
+   "text": "+0.28 points vs before",
+   "up": true,
+   "down": false
+  }
+ },
  "points": [
   [
    "Positioning",
@@ -338,6 +355,7 @@
   "Shorts": {
    "top": [
     {
+     "video": "smplvid0000",
      "title": "Peel garlic in 20 seconds",
      "views": 248000,
      "pct_viewed": 0,
@@ -348,6 +366,7 @@
      "saves": 0
     },
     {
+     "video": "smplvid0002",
      "title": "Chai that doesn't boil over",
      "views": 131000,
      "pct_viewed": 0,
@@ -358,6 +377,7 @@
      "saves": 0
     },
     {
+     "video": "smplvid0006",
      "title": "Leftover rice cutlets",
      "views": 74000,
      "pct_viewed": 0,
@@ -368,6 +388,7 @@
      "saves": 0
     },
     {
+     "video": "smplvid0007",
      "title": "Green chutney that stays green",
      "views": 61000,
      "pct_viewed": 0,
@@ -380,6 +401,7 @@
    ],
    "latest": [
     {
+     "video": "smplrec0001",
      "title": "Leftover rice cutlets",
      "views": 74000,
      "pct_viewed": 61,
@@ -390,6 +412,7 @@
      "saves": 0
     },
     {
+     "video": "smplrec0004",
      "title": "Green chutney that stays green",
      "views": 61000,
      "pct_viewed": 66,
@@ -400,6 +423,7 @@
      "saves": 0
     },
     {
+     "video": "smplrec0007",
      "title": "Chai that doesn't boil over",
      "views": 131000,
      "pct_viewed": 62,
@@ -414,6 +438,7 @@
   "Long-form": {
    "top": [
     {
+     "video": "smplvid0001",
      "title": "Dal makhani, slow cooked overnight",
      "views": 164000,
      "pct_viewed": 0,
@@ -424,6 +449,7 @@
      "saves": 0
     },
     {
+     "video": "smplvid0003",
      "title": "One pot rajma for hostel kitchens",
      "views": 121000,
      "pct_viewed": 0,
@@ -434,6 +460,7 @@
      "saves": 0
     },
     {
+     "video": "smplvid0004",
      "title": "Soft tawa naan without yeast",
      "views": 98000,
      "pct_viewed": 0,
@@ -444,6 +471,7 @@
      "saves": 0
     },
     {
+     "video": "smplvid0005",
      "title": "Dabba plan: 5 lunches, one hour",
      "views": 86000,
      "pct_viewed": 0,
@@ -454,6 +482,7 @@
      "saves": 0
     },
     {
+     "video": "smplvid0008",
      "title": "Kadhi that never splits",
      "views": 52000,
      "pct_viewed": 0,
@@ -466,6 +495,7 @@
    ],
    "latest": [
     {
+     "video": "smplrec0000",
      "title": "Dabba plan: 5 lunches, one hour",
      "views": 86000,
      "pct_viewed": 41,
@@ -476,6 +506,7 @@
      "saves": 0
     },
     {
+     "video": "smplrec0002",
      "title": "Soft tawa naan without yeast",
      "views": 98000,
      "pct_viewed": 47,
@@ -486,6 +517,7 @@
      "saves": 0
     },
     {
+     "video": "smplrec0003",
      "title": "Kitchen tour after 3 years",
      "views": 9400,
      "pct_viewed": 22,
@@ -496,6 +528,7 @@
      "saves": 0
     },
     {
+     "video": "smplrec0005",
      "title": "Kadhi that never splits",
      "views": 52000,
      "pct_viewed": 44,
@@ -506,6 +539,7 @@
      "saves": 0
     },
     {
+     "video": "smplrec0006",
      "title": "My new mixer, first look",
      "views": 11800,
      "pct_viewed": 25,

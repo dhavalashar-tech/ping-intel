@@ -46,6 +46,24 @@ def public(row: dict) -> dict:
     return {**out, "revenue": go.YTA_MONETARY in (row.get("granted_scopes") or "").split()}
 
 
+def find(text: str) -> tuple[str, str]:
+    """A UC… ID, an @handle or a channel link -> (channel id, title if we looked it up)."""
+    t = text.strip()
+    m = re.search(r"(UC[\w-]{22})(?![\w-])", t)
+    if m:
+        return m[1], ""
+    m = re.search(r"@([\w.\-\u0080-\uffff]{2,60})", t) or re.fullmatch(r"([\w.\-]{3,60})", t)
+    if not m:
+        raise ToolError("Paste the channel's link, its @handle, or its ID that starts with UC.")
+    if not env("YOUTUBE_API_KEY"):
+        raise ToolError("Finding a channel by name needs the YouTube key. Paste the channel ID that starts with UC instead.")
+    from sfm import search
+    ch = search.resolve_channel("@" + m[1], env("YOUTUBE_API_KEY"))
+    if not ch:
+        raise ToolError(f"YouTube has no channel called @{m[1]}. Check the spelling, or paste the channel's link.")
+    return ch["id"], ch["title"]
+
+
 # ---------- connecting ----------
 def finish_connect(tok: dict, expected: str | None) -> list[dict]:
     """After Google's consent screen. expected = the invited channel; None = whatever the person signed in with."""
@@ -103,6 +121,12 @@ def load(c, row: dict, start: dt.date, end: dt.date, revenue: bool, notes: list)
     def rep(metrics, **k):
         return lambda: yd.run_report(c, s, e, metrics, **k)
     vm = "views,estimatedMinutesWatched"
+    before = start - (end - start) - dt.timedelta(days=1), start - dt.timedelta(days=1)      # the same number of days just before
+
+    def prev(metrics, **k):
+        return lambda: yd.run_report(c, before[0].isoformat(), before[1].isoformat(), metrics, **k)
+    safe("prev_totals", prev("views,estimatedMinutesWatched,likes,comments,shares"))
+    safe("prev_traffic", prev("views", dimensions="insightTrafficSourceType", sort="-views"))
     safe("totals", rep(vm + ",averageViewDuration,subscribersGained,subscribersLost,likes,comments,shares"), "the period totals")
     safe("engaged", rep("views,engagedViews"))
     safe("subs_split", rep(vm + ",averageViewDuration", dimensions="subscribedStatus"))
@@ -189,6 +213,14 @@ def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: l
     if not pitch:                       # the Diagnosis PDF uses all viewers, not only those in India: show the same figure
         data = {k: v for k, v in data.items() if k != "demo_in"}
     tiles, points = report.safe_summary(data, start, end, voices or None, pitch)
+    tiles, notes_by_tile = [list(t[:2]) for t in tiles], {}
+    if not pitch:
+        ch, org = report.changes(data), report.organic_views(data)
+        for key, label in (("views", "Views (period)"), ("watch", "Watch hours"), ("engagement", "Engagement rate"), ("organic", "Views without ads")):
+            if key in ch:
+                notes_by_tile[label] = {"text": report.change_text(ch[key], "pt" if key == "engagement" else "%"), "up": bool(ch[key] > 0), "down": bool(ch[key] < 0)}
+        if org is not None:
+            tiles.insert(1, ["Views without ads", f"{org:,}"])
     diag = data.get("diag") or {}
     daily = data.get("daily")
     title = sn.get("title", "YouTube channel")
@@ -196,7 +228,7 @@ def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: l
         "kind": mode, "title": f"{title} for {opts['brand']}" if pitch and opts.get("brand") else title,
         "channel": {"title": title, "handle": sn.get("customUrl", ""), "thumbnail": sn.get("thumbnails", {}).get("default", {}).get("url", ""),
                     "subscribers": int(st.get("subscriberCount", 0) or 0), "views": int(st.get("viewCount", 0) or 0)},
-        "start": start.isoformat(), "end": end.isoformat(), "tiles": tiles, "points": points, "brand": opts.get("brand", ""),
+        "start": start.isoformat(), "end": end.isoformat(), "tiles": tiles, "changes": notes_by_tile, "points": points, "brand": opts.get("brand", ""),
         "brandfit": data.get("brandfit"), "usp": data.get("usp"), "summary": diag.get("summary"), "takeaways": diag.get("key_takeaways"),
         "daily": [] if daily is None or daily.empty else [[str(d), int(v)] for d, v in zip(daily["day"], daily["views"])],
         "voices": {k: {x: v.get(x) for x in ("summary", "sentiment", "themes", "questions", "content_requests", "complaints", "brand_signals", "stats")}

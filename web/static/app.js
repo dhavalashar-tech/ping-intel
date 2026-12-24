@@ -31,7 +31,7 @@ const ago = n => { const d = new Date(); d.setDate(d.getDate() - n); return loca
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const safe = u => /^(https:\/\/|data:image\/|samples\/)/.test(u || '') ? (u.startsWith('samples/') ? (PREVIEW ? PREVIEW.images[u] : `${ROOT}/${u}`) : u) : '';
 const out = (url, text) => h('a', { href: url, target: '_blank', rel: 'noopener' }, text);
-const topResult = r => !r.top?.video_id ? r.top_result : [out(watch(r.top.video_id), r.top.title), h('div.small', null, 'Channel: ', r.top.channel_id ? out(`https://www.youtube.com/channel/${encodeURIComponent(r.top.channel_id)}`, r.top.channel) : r.top.channel, r.top.views_text && `, ${r.top.views_text}`)];
+const topResult = r => !r.top?.video_id ? r.top_result : [h('a.vid', { href: watch(r.top.video_id), target: '_blank', rel: 'noopener' }, thumb(r.top.video_id), h('span', null, r.top.title)), h('div.small', null, 'Channel: ', r.top.channel_id ? out(`https://www.youtube.com/channel/${encodeURIComponent(r.top.channel_id)}`, r.top.channel) : r.top.channel, r.top.views_text && `, ${r.top.views_text}`)];
 const watch = id => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
 const bullets = (a, cls = 'bul') => a && a.length ? h('ul.' + cls, null, a.map(x => h('li', null, x))) : null;
 const block = (title, ...kids) => kids.flat(9).some(k => k != null && k !== false) ? h('section.stack', null, h('h2', null, title), kids) : null;
@@ -204,6 +204,15 @@ const FORMS = {
   diagnosis: s => reportForm('diagnosis', s),
 };
 
+/** One tap for the usual periods. The dates below stay editable. */
+function periods() {
+  const all = [[28, '28 days'], [90, '3 months'], [365, '12 months']];
+  const row = h('div.seg', { role: 'group', 'aria-label': 'Period' }, all.map(([n, t], i) => h('button.btn.small', { type: 'button', 'aria-pressed': String(!i), onclick: e => {
+    const f = e.target.closest('form'); f.start.value = ago(n + 2); f.end.value = ago(3);
+    row.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === e.target)));
+  } }, t)));
+  return row;
+}
 function reportForm(mode, { channels, ready }) {
   if (ready === false) return [h('p.note', null, 'Channel connections aren\'t set up on this server yet. An admin can see what\'s missing on the Admin page.')];
   const ok = channels.filter(c => c.status === 'connected');
@@ -212,6 +221,7 @@ function reportForm(mode, { channels, ready }) {
     h('h2', null, pitch ? (isCreator() ? 'Make my media kit' : 'Make a brand pitch') : isCreator() ? 'Check my channel' : 'Diagnose a channel'),
     ok.length ? toolForm('report', pitch ? (isCreator() ? 'Make my media kit' : 'Make the pitch') : 'Run the diagnosis', [
       field('Channel', connectedPicker(channels)),
+      periods(),
       h('div.two', null, field('From', h('input', { name: 'start', type: 'date', required: true, value: ago(30), max: local(new Date()) })), field('To', h('input', { name: 'end', type: 'date', required: true, value: ago(3), max: local(new Date()) }), 'YouTube data is 2 to 3 days behind.')),
       pitch && [h('div.two', null, field('Brand', h('input', { name: 'brand', maxlength: 80, placeholder: 'e.g. Tata Sampann' }), 'Leave empty for a general media kit.'), field('What does the brand sell?', h('input', { name: 'about', maxlength: 300, placeholder: 'e.g. packaged spices for home cooks' }), 'Optional, makes the fit check better')),
         h('div.two', null, field('Contact email on the last page', h('input', { name: 'contact', type: 'email', value: me.user.email })), field('Booking link', h('input', { name: 'booking', maxlength: 200 }), 'Optional')),
@@ -230,11 +240,11 @@ function channelManager(list) {
       const d = Object.fromEntries(new FormData(e.target));
       const r = await api('channels/invite', 'POST', { ...d, revenue: !!d.revenue });
       const text = `Hello,\n\nPing Network would like view-only access to your YouTube channel's statistics so we can review its performance with you.\n\nPlease open this link, sign in with the Google account that owns the channel, and click Allow:\n${r.link}\n\nWe can only view analytics. We can't upload, edit or delete anything. You can remove access any time at https://myaccount.google.com/permissions\n\nThe link works once and is valid for 7 days.\n\nPing Network`;
-      out.replaceChildren(h('div.note.stack', null, h('b', null, 'Send this link to the channel owner'), h('div.copy', { style: 'background:#fff' }, r.link), h('div.row', null, copyBtn('Copy link', r.link), copyBtn('Copy full message', text),
+      out.replaceChildren(h('div.note.stack', null, h('b', null, `Send this link to the owner of ${r.channel}`), h('div.copy', { style: 'background:#fff' }, r.link), h('div.row', null, copyBtn('Copy link', r.link), copyBtn('Copy full message', text),
         h('a.btn.small', { href: `mailto:${encodeURIComponent(d.owner_email)}?subject=${encodeURIComponent('Please connect your YouTube channel to Ping Network')}&body=${encodeURIComponent(text)}` }, 'Open in email'))));
       e.target.reset();
     } catch (x) { toast(x.message); }
-  } }, h('div.two', null, field('Channel ID', h('input', { name: 'channel_id', required: true, placeholder: 'UC...', maxlength: 30 })), field('Owner\'s email', h('input', { name: 'owner_email', type: 'email', required: true }))),
+  } }, h('div.two', null, field('Channel', h('input', { name: 'channel_id', required: true, placeholder: '@indiafoodnetwork', maxlength: 200 }), 'Its @handle, link or ID.'), field('Owner\'s email', h('input', { name: 'owner_email', type: 'email', required: true }))),
     field('Note', h('input', { name: 'note', maxlength: 200, placeholder: 'e.g. for the Diwali campaign' }), 'Optional'),
     h('label.tick', null, h('input', { type: 'checkbox', name: 'revenue' }), h('span', null, 'Also ask for revenue data')), h('div', null, h('button.btn', { type: 'submit' }, 'Create invite link')));
   return h('section.stack', { style: 'margin-top:26px' }, h('h2', null, staff ? 'Channels' : 'My channel'),
@@ -274,8 +284,31 @@ async function samplePage(t) {
   const pdf = t.id !== 'matcher' && t.id !== 'reupload';
   show(head(t), h('div.sample', null, h('div.wrap', null, h('b', null, 'This is a sample report. The channel, people and numbers are invented.'), me.user ? h('a.btn.small', { href: '#' + t.id }, 'Make a real one') : !PREVIEW && signIn('btn.small'))),
     h('div.wrap.body', null, title(d, pdf && !PREVIEW && h('a.btn', { href: `${ROOT}/samples/${t.id}.pdf`, download: `Sample-${t.id}.pdf` }, 'Download sample PDF')), RENDER[t.id](d, { id: null, review: null })));
+  jump();
 }
-function title(d, ...buttons) { return h('div.row', { style: 'justify-content:space-between' }, h('h2', { style: 'font-size:2rem;max-width:26ch' }, d.title), h('div.row', null, buttons)); }
+function title(d, ...buttons) {
+  const pic = safe(d.channel?.thumbnail), text = brief(d);
+  return h('div.row', { style: 'justify-content:space-between' }, h('div.row', { style: 'flex:1 1 320px;flex-wrap:nowrap' }, pic && h('img.face', { src: pic, alt: '', width: 64, height: 64 }), h('h2', { style: 'font-size:2rem;max-width:26ch' }, d.title)),
+    h('div.row', null, buttons, text && copyBtn('Copy short summary', text)));
+}
+/** A few lines to paste into WhatsApp or an email. Only what the report itself says. */
+function brief(d) {
+  const L = [], add = (t, a) => a && a.length && L.push('', `*${t}*`, ...a.slice(0, 3).map(x => '• ' + (x.text || x)));
+  if (d.kind === 'video') { L.push(`*${d.video.title}*`, d.report.headline, `Mood: ${d.report.sentiment.positive_pct}% positive, from ${num(d.comments_read)} comments`); add('Do next', d.report.action_items); }
+  else if (d.kind === 'diagnosis' || d.kind === 'pitch') {
+    L.push(`*${d.channel.title}*, ${day(d.start)} to ${day(d.end)}`);
+    if (d.brandfit) L.push(`${d.brand}: ${d.brandfit.verdict}. ${d.brandfit.headline}`);
+    for (const [l, v] of d.tiles.slice(0, 4)) L.push(`${l}: ${v}${d.changes?.[l] ? ` (${d.changes[l].text})` : ''}`);
+    add('Working', d.takeaways?.working); add('Needs fixing', d.takeaways?.fixing); add('Do first', d.takeaways?.next_actions); add('Why it fits', d.brandfit?.reasons_for);
+  } else return '';
+  return [...L, '', d.sample ? 'PING Intel, sample data' : 'PING Intel by Ping Network'].join('\n');
+}
+/** Links to each part of a long report. */
+function jump() {
+  const body = main.querySelector('.body'), heads = [...body.querySelectorAll('h2')].slice(1);
+  if (heads.length < 5) return;
+  body.children[0].after(h('nav.jump', { 'aria-label': 'Parts of this report' }, heads.map(x => h('button', { type: 'button', onclick: () => x.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }) }, x.textContent.replace('What viewers say: ', 'Viewers: ')))));
+}
 
 async function jobPage(id) {
   const mine = ++poll;
@@ -288,7 +321,8 @@ async function jobPage(id) {
     if (j.status === 'done') {
       await load();
       if (mine !== poll) return;
-      return show(head(t), h('div.wrap.body', null, title(j.result, j.has_pdf && h('a.btn.go', { href: `${ROOT}/api/jobs/${j.id}/pdf` }, 'Download PDF'), sure('Delete', 'Press again to delete', async () => { await api('jobs/' + j.id, 'DELETE'); location.hash = t.id; })), notes(j.result.notes), RENDER[t.id](j.result, j)));
+      show(head(t), h('div.wrap.body', null, title(j.result, j.has_pdf && h('a.btn.go', { href: `${ROOT}/api/jobs/${j.id}/pdf` }, 'Download PDF'), sure('Delete', 'Press again to delete', async () => { await api('jobs/' + j.id, 'DELETE'); location.hash = t.id; })), notes(j.result.notes), RENDER[t.id](j.result, j)));
+      return jump();
     }
     if (j.status === 'failed') { await load(); return show(head(t), h('div.wrap.body', null, h('p.note.err', null, j.error), h('p', null, 'This run wasn\'t counted.'), h('div', null, h('a.btn', { href: '#' + t.id }, 'Try again')))); }
     show(head(t), h('div.wrap', null, h('div.busy', null, h('h2', null, `${j.step}`), h('div.meter', { role: 'progressbar', 'aria-valuenow': Math.round(j.progress * 100), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Progress' }, h('i', { style: `width:${Math.max(4, j.progress * 100)}%` })), h('p.soft', null, 'You can leave this page. The report will be waiting in your list.'))));
@@ -298,7 +332,8 @@ async function jobPage(id) {
 }
 
 const cellNum = v => v == null ? '-' : typeof v === 'number' ? num(v) : String(v);
-const fig = (v, l) => h('div', null, h('b', null, v), h('span', null, l));
+const fig = (v, l, c) => h('div', null, h('b', null, v), h('span', null, l), c && h('em.' + (c.up ? 'up' : c.down ? 'down' : 'flat'), null, c.text));
+const thumb = id => h('img.th', { src: `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`, alt: '', loading: 'lazy', width: 96, height: 54 });
 function mood(s) {
   const p = [[s.positive_pct ?? s.positive, '#8fd9ae', 'Positive'], [s.neutral_pct ?? s.neutral, '#d5def0', 'Neutral'], [s.negative_pct ?? s.negative, '#ffb19e', 'Negative']];
   return h('div', null, h('div.mood', { role: 'img', 'aria-label': p.map(x => `${x[2]} ${x[0]}%`).join(', ') }, p.map(([n, c]) => h('i', { style: `flex:${n} 0 0;background:${c}` }, n >= 7 ? n + '%' : ''))), h('div.ends', null, p.map(x => h('span', null, x[2]))));
@@ -353,7 +388,7 @@ const RENDER = {
   matcher(d, job) {
     if (d.kind === 'ranks') {
       const found = d.rows.filter(r => r.our_best_position).length;
-      return [h('p.lead', null, `${d.channel.title} shows up for ${found} of ${d.rows.length} keywords`), h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Keyword', 'Our position', 'Our video', 'Top result'].map(x => h('th', null, x)))), h('tbody', null, d.rows.map(r => h('tr', null, h('td', null, h('b', null, r.keyword)), h('td', null, r.error ? 'Not checked' : r.our_best_position || `Not in the first ${r.results_checked}`), h('td', null, r.our_video_id ? out(watch(r.our_video_id), r.our_video) : ''), h('td', null, topResult(r)))))))];
+      return [h('p.lead', null, `${d.channel.title} shows up for ${found} of ${d.rows.length} keywords, ${d.rows.filter(r => r.our_best_position && r.our_best_position <= 10).length} of them in the top 10`), h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Keyword', 'Our position', 'Our video', 'Top result'].map(x => h('th', null, x)))), h('tbody', null, d.rows.map(r => h('tr', null, h('td', null, h('b', null, r.keyword)), h('td', null, r.error ? 'Not checked' : r.our_best_position ? h('b.rank', null, `#${r.our_best_position}`) : r.results_checked >= 100 ? 'Below 100' : `Not in the ${r.results_checked} results we could read`), h('td', null, r.our_video_id ? out(watch(r.our_video_id), r.our_video) : ''), h('td', null, topResult(r)))))))];
     }
     const p = d.presence, o = d.observed;
     const verdict = !o.runs_ok ? 'We couldn\'t see YouTube\'s suggestions this time' : p.exact.length ? `Yes, our video already shows up next to the target, best at number ${p.exact[0].best_position}` : p.same_channel.length ? 'Other videos from our channel show up next to the target, but not this one' : 'Our video doesn\'t show up next to the target yet';
@@ -393,7 +428,7 @@ function caseForm(n, d, job) {
 }
 
 const sub = (t, a) => a && a.length ? h('div', null, h('h3', null, t), bullets(a)) : null;
-const vids = (t, a) => a.length ? h('div', null, h('h3', { style: 'margin-bottom:6px' }, t), h('table', null, h('tbody', null, a.map(v => h('tr', null, h('td', null, v.title), h('td', { style: 'text-align:right;white-space:nowrap' }, num(v.views))))))) : null;
+const vids = (t, a, real) => a.length ? h('div', null, h('h3', { style: 'margin-bottom:6px' }, t), h('table', null, h('tbody', null, a.map(v => h('tr', null, h('td', null, real && v.video ? h('a.vid', { href: watch(v.video), target: '_blank', rel: 'noopener' }, thumb(v.video), h('span', null, v.title)) : v.title), h('td', { style: 'text-align:right;white-space:nowrap' }, num(v.views))))))) : null;
 function channelReport(d) {
   const top = Math.max(...d.daily.map(x => x[1]), 1), k = d.takeaways, b = d.brandfit, peak = d.daily.find(x => x[1] === top);
   const V = { 'strong fit': 'good', 'partial fit': 'mid', 'not a fit': 'bad' };
@@ -404,12 +439,12 @@ function channelReport(d) {
       h('div.cols', null, block('Why it fits', bullets(b.reasons_for)), block('Watch out for', bullets(b.reasons_against)))),
     d.summary && h('div.stack', null, d.summary.map((p, i) => h(i ? 'p' : 'p.lead', null, p))),
     k && [block('Do these first', h('ul.num', null, k.next_actions.map(a => h('li', null, a.text)))), h('div.cols', null, block('What\'s working', bullets(k.working)), block('What needs fixing', bullets(k.fixing)))],
-    d.tiles.length ? h('div.figs', null, d.tiles.map(([l, v]) => fig(v, l))) : null,
+    d.tiles.length ? h('div.figs', null, d.tiles.map(([l, v]) => fig(v, l, d.changes?.[l]))) : null,
     d.daily.length ? h('section', null, h('h2', { style: 'margin-bottom:6px' }, 'Daily views'), h('p.soft', { style: 'margin-bottom:18px' }, `Highest: ${num(top)} on ${day(peak[0])}`), h('div.chart', { role: 'img', 'aria-label': `Daily views, highest ${num(top)} on ${day(peak[0])}` }, d.daily.map(x => h('i.' + (x[1] === top ? 'top' : 'x'), { style: `height:${100 * x[1] / top}%`, title: `${day(x[0])}: ${num(x[1])} views` }))), h('div.ends', null, h('span', null, day(d.daily[0][0])), h('span', null, day(d.daily.at(-1)[0])))) : null,
     d.points.length ? block('The channel in short', h('table', null, h('tbody', null, d.points.map(([a, t]) => h('tr', null, h('td', { style: 'width:30%' }, h('b', null, a)), h('td', null, t)))))) : null,
     Object.entries(d.lists || {}).map(([f, l]) => (l.top.length || l.latest.length) && h('section.stack', null, h('h2', null, f),
       (d.advice?.[f]?.analysis) && h('p', null, d.advice[f].analysis),
-      h('div.cols', null, vids('Most viewed in this period', l.top), vids('Latest uploads', l.latest)),
+      h('div.cols', null, vids('Most viewed in this period', l.top, !d.sample), vids('Latest uploads', l.latest, !d.sample)),
       d.advice?.[f]?.actions?.length ? h('div', null, h('h3', null, 'What to do'), bullets(d.advice[f].actions)) : null)),
     d.traffic?.length ? block('Where viewers come from', h('div', null, d.traffic.map(([n, p]) => h('div.bar', null, h('span', null, n), h('div.meter', null, h('i', { style: `width:${Math.max(1, p)}%` })), h('b', null, p + '%'))))) : null,
     Object.entries(d.voices || {}).map(([f, v]) => h('section.stack', null, h('h2', null, `What viewers say: ${f}`), h('p', null, v.summary),

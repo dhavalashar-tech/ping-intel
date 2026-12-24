@@ -128,6 +128,7 @@ def channel_data():
         "info": {"id": "UCsampleDemoKitchen00000", "snippet": {"title": "Demo Kitchen (sample data)", "customUrl": "@demokitchen", "country": "IN", "publishedAt": "2023-02-01T00:00:00Z", "thumbnails": {}},
                  "statistics": {"subscriberCount": "286000", "viewCount": "31450000", "videoCount": "412"}},
         "totals": F([{"views": tv, "estimatedMinutesWatched": mins, "averageViewDuration": 141, "subscribersGained": 4310, "subscribersLost": 520, "likes": tv // 29, "comments": tv // 190, "shares": tv // 95}]),
+        "prev_totals": F([{"views": int(tv * .89), "estimatedMinutesWatched": int(mins * .93), "likes": int(tv * .89) // 31, "comments": int(tv * .89) // 200, "shares": int(tv * .89) // 98}]),
         "engaged": F([{"views": tv, "engagedViews": int(tv * .74)}]),
         "subs_split": F([{"subscribedStatus": "UNSUBSCRIBED", "views": int(tv * .81), "estimatedMinutesWatched": int(mins * .69), "averageViewDuration": 120},
                          {"subscribedStatus": "SUBSCRIBED", "views": int(tv * .19), "estimatedMinutesWatched": int(mins * .31), "averageViewDuration": 230}]),
