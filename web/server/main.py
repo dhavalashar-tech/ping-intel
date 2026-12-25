@@ -42,7 +42,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="PING Intel", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 STATIC = S.WEB / "static"
 
-CSP = ("default-src 'self'; img-src 'self' data: https://i.ytimg.com https://*.ggpht.com https://*.googleusercontent.com; "
+CSP = ("default-src 'self'; media-src 'self' blob:; img-src 'self' data: https://i.ytimg.com https://*.ggpht.com https://*.googleusercontent.com; "
        "style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'self'; "
        "form-action 'self'; base-uri 'self'; object-src 'none'")
 

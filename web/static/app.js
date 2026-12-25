@@ -127,50 +127,101 @@ async function look(as) { viewAs = as; await load(); location.hash = 'home'; rou
 /* ---------- page frame ---------- */
 function show(...kids) { main.replaceChildren(...kids.flat().filter(Boolean)); }
 function frame(current) {
-  const items = tools().map(t => [t.id, t.short]);
   document.getElementById('viewbar')?.remove();
   if (me.user?.viewing) document.querySelector('.top').after(h('div.viewbar', { id: 'viewbar' }, h('div.wrap', null, h('b', null, 'Creator view. This is what a creator sees, with a creator\'s limits.'), act('Back to admin', () => look(''), 'btn.small'))));
-  if (me.user?.role === 'admin') items.push(['admin', 'Admin']);
-  document.getElementById('nav').replaceChildren(...items.map(([id, n]) => h('a', { href: '#' + id, 'aria-current': id === current && 'page' }, n)));
-  document.querySelector('#nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   document.getElementById('who').replaceChildren(me.user
-    ? h('div.row', { style: 'flex-wrap:nowrap' }, me.user.role === 'admin' && act('Creator view', () => look('creator'), 'btn.small.wide'), act('Sign out', async () => { await api('logout', 'POST'); me.user = null; viewAs = ''; location.hash = 'home'; route(); }, 'btn.small')) : signIn('btn.small'));
+    ? h('div.row', { style: 'flex-wrap:nowrap' }, me.user.role === 'admin' && current !== 'admin' && h('a.btn.small', { href: '#admin' }, 'Admin'), me.user.role === 'admin' && act('Creator view', () => look('creator'), 'btn.small.wide'), act('Sign out', async () => { await api('logout', 'POST'); me.user = null; viewAs = ''; location.hash = 'home'; route(); }, 'btn.small')) : current === 'home' && !PREVIEW ? h('button.btn.small', { type: 'button', onclick: () => askWho?.() }, 'Sign in') : signIn('btn.small'));
 }
-function signIn(cls = 'btn.go') {
+function signIn(cls = 'btn.go', side = '') {
   if (PREVIEW) return h('span.tag', null, 'Preview');
   if (STAGE) return h('a.' + cls, { href: '#signin' }, 'Sign in');
-  if (me.dev && !me.google) return act('Developer sign-in', async () => { await api('dev-login', 'POST'); await load(); route(); }, cls);
-  return me.google ? h('a.' + cls, { href: `${ROOT}/oauth/login` }, 'Sign in with Google') : h('span.tag.mid', null, 'Sign-in not set up yet');
+  if (me.dev && !me.google) return act('Developer sign-in', async () => { lift.set(side); await api('dev-login', 'POST'); await load(); route(); }, cls);
+  return me.google ? h('a.' + cls, { href: `${ROOT}/oauth/login`, onclick: () => lift.set(side) }, 'Sign in with Google') : h('span.tag.mid', null, 'Sign-in not set up yet');
 }
+const back = t => h('a.btn.back', { href: t ? '#' + t.id : '#home' }, t ? `Back to ${t.short}` : me.user ? 'Back to the control board' : 'Back to the home page');
 function head(t, extra) {
   const u = me.user && me.usage[t.id], r = t.id === 'matcher' && me.user && me.usage.ranks;
-  return h('div.head', null, h('div.wrap', null, h('h1', null, t.name), h('p', null, t.intro),
+  return h('div.head', null, h('div.wrap', null, back(location.hash.startsWith('#job-') ? t : null), h('h1', null, t.name), h('p', null, t.intro),
     u && h('span.use', null, u.limit == null ? `${u.used} runs this month` : `${leftText(t.id, r ? ' comparisons' : ' runs')} this month`), r && h('span.use', { style: 'margin-left:8px' }, r.limit == null ? `${r.used} rank checks` : leftText('ranks', ' rank checks')), extra));
 }
 
-/* ---------- home ---------- */
+/* ---------- home: the launch ----------
+   Pad, "Creator or PING Team?", sign in, film, then the control board while the rocket keeps flying.
+   The question only sets the scene. Which dashboard opens is decided by the signed-in account, on the server. */
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, narrow = matchMedia('(max-width:800px)');
+const greeting = () => { const n = new Date().getHours(); return n >= 4 && n < 12 ? 'Good Morning' : n >= 12 && n < 17 ? 'Good Afternoon' : 'Good Evening'; };
+const daylight = () => ({ 'Good Morning': '-morning', 'Good Afternoon': '', 'Good Evening': '-evening' })[greeting()];
+/** Remembers, through Google's sign-in page and back, that the launch should play. */
+const lift = { set(side) { try { sessionStorage.setItem('ping-lift', JSON.stringify({ side, at: Date.now() })); } catch { } }, take() { try { const v = JSON.parse(sessionStorage.getItem('ping-lift')); sessionStorage.removeItem('ping-lift'); return v && Date.now() - v.at < 15 * 60e3 ? v : null; } catch { return null; } } };
+const films = {};                                  // each film is fetched once and played from memory: iPhones refuse a video that the server can't send in parts
+function filmInto(el, name, poster) {
+  if (PREVIEW) return Promise.resolve();
+  const src = `${ROOT}/launch/${name}`; el.poster = `${ROOT}/launch/${poster}`;
+  films[src] ??= fetch(src).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => URL.createObjectURL(b)).catch(() => src);
+  return films[src].then(u => { el.src = u; });
+}
+const firstName = () => { const n = (me.user.name || '').trim(); return !n ? 'Captain' : n === 'Ping team' ? n : n.split(/\s+/)[0]; };
+let askWho = null;                                 // the header's Sign in button uses it on the home page
+function launchPad() {
+  const video = cls => { const v = h('video' + cls, { playsinline: true, muted: true, preload: 'auto', 'aria-hidden': 'true', tabindex: '-1' }); v.muted = true; return v; };
+  const film = video(''), orbit = video('.orbit'), title = h('h1'), line = h('p'), row = h('div.row'), panel = h('div.panel'), runs = h('p.runs');
+  orbit.loop = true;
+  let step = '', paused = false, wait = 0, seen = true, side = '';
+  const pause = act('Pause', () => { paused = !paused; pause.textContent = paused ? 'Fly' : 'Pause'; paused ? orbit.pause() : fly(); }, 'over.hold');
+  const shot = h('div.shot', null, film, orbit, act('Skip', () => board(), 'over.leap'), act('Watch the launch again', () => launch(), 'over.replay'), pause, h('small', null, 'Launch film made with AI'));
+  const hero = h('div.hero', null, shot, h('div.deck', null, h('div.wrap', null, h('div.say', { 'aria-live': 'polite' }, title, line, runs), row, panel)));
+  const fresh = el => { el.classList.remove('new'); void el.offsetWidth; el.classList.add('new'); };
+  const say = (a, b) => { title.textContent = a; line.textContent = b; fresh(title.parentElement); };
+  const to = (name, ...buttons) => { step = hero.dataset.step = name; row.replaceChildren(...buttons.filter(Boolean)); if (buttons.length) fresh(row); };
+  const fly = () => { if (step === 'board' && !paused && !calm && seen) orbit.play().catch(() => { }); };
+  let ready;
+  const load = () => { const v = narrow.matches ? 'tall' : 'wide', d = daylight(); ready = me.user && !lifting ? Promise.resolve() : filmInto(film, `film-${v}${d}.mp4`, `start-${v}${d}.jpg`); ready.then(() => filmInto(orbit, `orbit-${v}.mp4`, `orbit-${v}.jpg`)).then(fly); return ready; };
+  function pad() { to('pad', !PREVIEW && h('button.btn.go', { type: 'button', onclick: who }, 'Yes, take off'), h('a.btn', { href: '#sample-diagnosis' }, 'See a sample report')); say(`${greeting()}, Captain!`, 'Ready for take-off?'); }
+  function who() { const pick = (v, text) => h('button.btn.go', { type: 'button', onclick: () => { side = v; sign(); } }, text); to('who', pick('creator', 'Creator'), pick('team', 'PING Team')); say('Identify yourself, Captain!', 'Are you a Creator or PING Team?'); row.firstChild.focus({ preventScroll: true }); }
+  function sign() {
+    const google = STAGE ? ways.google && act('Sign in with Google', () => { lift.set(side); return api('stage-google', 'POST'); }, 'btn.go') : signIn('btn.go', side);
+    to('sign', google || h('a.btn.go', { href: '#signin', onclick: () => lift.set(side) }, 'Sign in'), STAGE && ways.google && ways.password && side === 'team' && h('a.btn', { href: '#signin', onclick: () => lift.set(side) }, 'Use the team password'), h('button.btn', { type: 'button', onclick: who }, 'Go back'));
+    say('All systems go!', side === 'team' ? 'Sign in with your @pingnetwork.in account.' : 'Sign in with your channel\'s Google account.'); row.firstChild.focus?.({ preventScroll: true });
+  }
+  function launch() {
+    clearTimeout(wait); paused = false; pause.textContent = 'Pause'; orbit.pause(); to('fly'); say(`Welcome on board, ${firstName()}!`, 'Engines are burning.');
+    if (calm) return board();
+    side = lifting?.side || ''; lifting = true; load().then(() => { if (step !== 'fly') return; film.currentTime = 0; return film.play(); }).catch(() => board());
+    wait = setTimeout(board, 14000);               // never leave someone waiting on a slow film
+  }
+  function board() {
+    if (step === 'board') return;
+    const told = lifting && side === 'team' && isCreator() && !me.user.viewing; clearTimeout(wait); film.pause(); to('board'); title.textContent = `Welcome on board, ${firstName()}!`;
+    line.textContent = told ? 'This account isn\'t on the PING Team, so here\'s your Creator dashboard.' : 'Your control board is right here. Click your next command.'; fresh(line); lifting = null;
+    if (left('diagnosis') != null) runs.replaceChildren(`Your runs reset on ${me.resets}.`, ...(isCreator() && tools().some(t => left(t.id) === 0) ? [' Need more? ', talk('PING Intel', 'talk')] : []));
+    panel.replaceChildren(h('h2', null, isCreator() ? 'Creator dashboard' : 'PING Team dashboard'), h('ol.board', null, tools().map(t => h('li', null, h('a', { href: '#' + t.id, onclick: e => leave(e, t.id) }, h('div.disc', null, svg('ic', '0 0 40 40', ICON[t.id])), h('b', null, t.short), left(t.id) != null && h('em' + (left(t.id) ? '' : '.out'), null, left(t.id) ? `${left(t.id)} left` : 'Used up'))))));
+    fresh(panel); if (calm) filmInto(orbit, `orbit-${narrow.matches ? 'tall' : 'wide'}.mp4`, `orbit-${narrow.matches ? 'tall' : 'wide'}.jpg`); else { if (orbit.readyState) orbit.currentTime = 0; fly(); }
+  }
+  /** The camera follows the rocket away, then the tool opens. */
+  function leave(e, id) { if (calm || paused || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); if (shot.classList.contains('away')) return; shot.classList.add('away'); setTimeout(() => { location.hash = id; }, 600); }
+  film.addEventListener('timeupdate', () => {
+    if (step !== 'fly') return; const n = film.currentTime, now = n < 1.8 ? 'Engines are burning.' : n < 3.3 ? 'We have lift-off!' : 'Leaving Earth behind.'; if (line.textContent !== now) line.textContent = now;
+    if (film.duration && n > film.duration - .3) board();
+  });
+  film.addEventListener('ended', board);
+  if (window.IntersectionObserver) new IntersectionObserver(e => { seen = e.at(-1).isIntersecting; seen ? fly() : orbit.pause(); }).observe(shot);
+  let lifting = me.user && lift.take();
+  askWho = me.user ? null : () => { document.body.scrollTop = 0; scrollTo(0, 0); who(); };
+  return { hero, start() { if (!me.user) { pad(); load(); } else if (lifting) launch(); else { load(); board(); } } };
+}
 function home() {
-  const y = [150, 82, 34, 8, 0], x = [0, 14, 22, 14, 0];
-  show(
-    h('div.hero', null, h('div.wrap', null,
-      h('h1', null, isCreator() ? 'Five tools to understand and grow your channel' : 'Five tools for every channel Ping works with'),
-      h('p', null, isCreator() ? 'Check how your channel is doing, hear your viewers, get suggested more, win brands and find copies. Ping\'s team is behind you at every step.' : 'Win the brand, check the channel, listen to viewers, get suggested more, and protect the content. All in one place.'),
-      h('div.row', null, me.user ? h('a.btn.go', { href: isCreator() ? '#diagnosis' : '#pitch' }, isCreator() ? 'Check my channel' : 'Start a pitch') : !PREVIEW && signIn(), h('a.btn' + (PREVIEW ? '.go' : ''), { href: '#sample-diagnosis' }, 'See a sample report')),
-      left('diagnosis') != null && h('p.runs', null, h('b', null, `Your runs for ${me.month}`), ` are under each tool. They reset on ${me.resets}.`, isCreator() && tools().some(t => left(t.id) === 0) && [' Need more? ', h('a', { href: talk('PING Intel').getAttribute('href') }, 'Talk to Ping'), '.']),
-      h('div.path', null,
-        svg('arc wide', '0 0 1000 384', '<path vector-effect="non-scaling-stroke" d="M-600 500L-100 246C150 118 500 42 1000 40L1800 40"/>'),
-        svg('arc tall', '0 0 120 600', '<path vector-effect="non-scaling-stroke" d="M38 40C72 180 72 420 38 660"/>'),
-        h('ol', null, tools().map((t, i) => h('li', { style: `--y:${y[i]}px;--x:${x[i]}px` }, h('a', { href: '#' + t.id }, h('div.disc', null, svg('ic', '0 0 40 40', ICON[t.id])), h('div', null, h('b', null, t.name), h('span', null, t.line), left(t.id) != null && h('em' + (left(t.id) ? '' : '.out'), null, t.id === 'matcher' && left(t.id) ? leftText(t.id, ' comparisons') : leftText(t.id)), t.id === 'matcher' && left('ranks') != null && h('em' + (left('ranks') ? '' : '.out'), null, leftText('ranks', ' rank checks'))))))),
-      ))),
+  const captain = launchPad();
+  show(captain.hero, ...(me.user ? [] : [
     h('section.tools', null, h('div.wrap', null, h('h2', null, 'What you give, what you get'), tools().map(t => h('article', null,
       h('h3', null, t.name), h('dl', null, h('dt', null, 'You give'), h('dd', null, t.give)), h('dl', null, h('dt', null, 'You get'), h('dd', null, t.get)),
-      h('div.row', null, me.user && h('a.btn.small', { href: '#' + t.id }, 'Open'), h('a.btn.small', { href: '#sample-' + t.id }, 'See sample')))))),
+      h('div.row', null, h('a.btn.small', { href: '#sample-' + t.id }, 'See sample')))))),
     h('section.facts', null, h('div.wrap', null, h('h2', null, 'How channel data is handled'), h('ul', null,
       h('li', null, h('b', null, 'View only'), 'Ping can read a connected channel\'s analytics. It can\'t upload, edit or delete anything.'),
       h('li', null, h('b', null, 'The owner decides'), 'The owner approves access with Google, and can remove it at any time.'),
       h('li', null, h('b', null, 'Reports don\'t pile up'), 'Saved reports are deleted automatically after a set time, 30 days unless an admin changes it.'),
       h('li', null, h('b', null, 'What you download, Ping sees'), 'When a creator downloads a report, Ping Network gets a copy too. The page says so next to the button.'),
-      h('li', null, h('b', null, 'Failed runs are free'), 'Each person has a monthly limit per tool. A run that fails isn\'t counted.')))));
+      h('li', null, h('b', null, 'Failed runs are free'), 'Each person has a monthly limit per tool. A run that fails isn\'t counted.'))))]));
+  captain.start();
 }
 
 /* ---------- tool pages ---------- */
@@ -485,7 +536,7 @@ async function adminPage() {
   const limits = {}, cell = (r, t) => { const i = h('input', { type: 'number', min: 0, max: 100000, required: true, value: d.limits[r][t], 'aria-label': `${r} limit for ${me.tools[t]}` }); (limits[r] ??= {})[t] = i; return h('td', null, i); };
   const mode = h('select', null, [['team', 'Ping team, and the people listed below'], ['open', 'Anyone with a Google account, as a creator']].map(([v, t]) => h('option', { value: v, selected: v === d.access.mode }, t)));
   const invited = h('textarea', { placeholder: 'creator@gmail.com' }, d.access.invited.join('\n'));
-  show(h('div.head', null, h('div.wrap', null, h('h1', null, 'Admin'), h('p', null, 'Keys, limits, access and usage.'), h('div', { style: 'margin-top:16px' }, act('See the creator view', () => look('creator'), 'btn.small')))), h('div.wrap.body', null,
+  show(h('div.head', null, h('div.wrap', null, back(), h('h1', null, 'Admin'), h('p', null, 'Keys, limits, access and usage.'), h('div', { style: 'margin-top:16px' }, act('See the creator view', () => look('creator'), 'btn.small')))), h('div.wrap.body', null,
     block('Setup check', h('table', null, h('tbody', null, d.keys.map(k => h('tr', null, h('td', null, h('b', null, k.name), h('div.small.soft', null, k.for)), state[k.id] = h('td', null, h('span.tag.' + (k.ok ? 'good' : k.needed ? 'bad' : 'mid'), null, k.ok ? 'Set' : k.needed ? 'Missing' : 'Optional, not set'), !k.ok && h('div.small.soft', { style: 'overflow-wrap:anywhere' }, k.vars)))))),
       h('div', null, act('Test the keys', async () => { const r = await api('admin/test-keys', 'POST'); for (const [k, v] of Object.entries(r)) state[k].replaceChildren(h('span.tag.' + (v === 'Working' ? 'good' : 'bad'), null, v)); if (!Object.keys(r).length) toast('No keys to test yet.'); })),
       h('p.small.soft', { style: 'overflow-wrap:anywhere' }, `Redirect address to add in Google Cloud: ${d.redirect}`)),
@@ -517,11 +568,11 @@ function toGoogle(url) {
 let ways = {};
 function stageSignIn() {
   const b = h('button.btn' + (ways.google ? '' : '.go'), { type: 'submit' }, 'Sign in');
-  const form = h('form.stack', { onsubmit: async e => { e.preventDefault(); b.disabled = true; try { await api('stage-login', 'POST', { password: e.target.password.value }); await load(); location.hash = 'home'; } catch (x) { toast(x.message); } finally { b.disabled = false; } } },
+  const form = h('form.stack', { onsubmit: async e => { e.preventDefault(); b.disabled = true; try { await api('stage-login', 'POST', { password: e.target.password.value }); const was = lift.take(); lift.set(was?.side || ''); await load(); location.hash = 'home'; } catch (x) { toast(x.message); } finally { b.disabled = false; } } },
     field('Team password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })), h('div', null, b));
-  show(h('div.head', null, h('div.wrap', null, h('h1', null, 'Sign in'), h('p', null, 'Your reports and monthly limits are kept for your own account.'))),
+  show(h('div.head', null, h('div.wrap', null, back(), h('h1', null, 'Sign in'), h('p', null, 'Your reports and monthly limits are kept for your own account.'))),
     h('div.wrap.body', null, h('div.stack', { style: 'max-width:440px' },
-      ways.google && [h('div', null, act('Sign in with Google', () => api('stage-google', 'POST'), 'btn.go')), h('p.small.soft', null, 'We get only your name, email and photo. Access to a YouTube channel is asked separately.')],
+      ways.google && [h('div', null, act('Sign in with Google', () => { const was = lift.take(); lift.set(was?.side || ''); return api('stage-google', 'POST'); }, 'btn.go')), h('p.small.soft', null, 'We get only your name, email and photo. Access to a YouTube channel is asked separately.')],
       ways.password && (ways.google ? h('details', null, h('summary', null, 'Use the team password'), form) : form),
       !ways.google && !ways.password && h('p.note', null, 'Sign-in isn\'t set up in this app\'s Secrets yet.'))));
 }

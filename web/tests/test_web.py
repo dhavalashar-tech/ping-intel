@@ -786,3 +786,15 @@ def test_a_broken_check_holds_the_report_back():
     from web.server.engines import check
     with pytest.raises(check.ToolError):
         check.safely(lambda: 1 / 0)
+
+
+def test_launch_films_are_served_and_allowed():
+    """The homepage plays its films from memory, so the page rules must allow that and every film must exist."""
+    from fastapi.testclient import TestClient
+    from web.server import main
+    c = TestClient(main.app)
+    assert "media-src 'self' blob:" in c.get("/").headers["content-security-policy"]
+    for v in ("wide", "tall"):
+        for d in ("", "-morning", "-evening"):
+            assert c.get(f"/launch/film-{v}{d}.mp4").headers["content-type"] == "video/mp4" and c.get(f"/launch/start-{v}{d}.jpg").status_code == 200
+        assert c.get(f"/launch/orbit-{v}.mp4").status_code == 200 and c.get(f"/launch/orbit-{v}.jpg").status_code == 200
