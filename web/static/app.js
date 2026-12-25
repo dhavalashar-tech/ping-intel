@@ -175,8 +175,8 @@ function launchPad() {
   const to = (name, ...buttons) => { step = hero.dataset.step = name; row.replaceChildren(...buttons.filter(Boolean)); if (buttons.length) fresh(row); };
   const fly = () => { if (step === 'board' && !paused && !calm && seen) orbit.play().catch(() => { }); };
   let ready;
-  const load = () => { const v = narrow.matches ? 'tall' : 'wide', d = daylight(); ready = me.user && !lifting ? Promise.resolve() : filmInto(film, `film-${v}${d}.mp4`, `start-${v}${d}.jpg`); ready.then(() => filmInto(orbit, `orbit-${v}.mp4`, `orbit-${v}.jpg`)).then(fly); return ready; };
-  function pad() { to('pad', !PREVIEW && h('button.btn.go', { type: 'button', onclick: who }, 'Yes, take off'), h('a.btn', { href: '#sample-diagnosis' }, 'See a sample report')); say(`${greeting()}, Captain!`, 'Ready for take-off?'); }
+  const load = () => { const v = narrow.matches ? 'tall' : 'wide', d = daylight(); hero.dataset.sky = d; ready = me.user && !lifting ? Promise.resolve() : filmInto(film, `film-${v}${d}.mp4`, `start-${v}${d}.jpg`); ready.then(() => filmInto(orbit, `orbit-${v}.mp4`, `orbit-${v}.jpg`)).then(fly); return ready; };
+  function pad() { to('pad', !PREVIEW && h('button.btn.go', { type: 'button', onclick: who }, 'Yes, I am!'), h('a.btn', { href: '#sample-diagnosis' }, 'See a sample report')); say(`${greeting()}, Captain!`, 'Ready for take-off?'); }
   function who() { const pick = (v, text) => h('button.btn.go', { type: 'button', onclick: () => { side = v; sign(); } }, text); to('who', pick('creator', 'Creator'), pick('team', 'PING Team')); say('Identify yourself, Captain!', 'Are you a Creator or PING Team?'); row.firstChild.focus({ preventScroll: true }); }
   function sign() {
     const google = STAGE ? ways.google && act('Sign in with Google', () => { lift.set(side); return api('stage-google', 'POST'); }, 'btn.go') : signIn('btn.go', side);
