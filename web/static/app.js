@@ -68,13 +68,34 @@ function sure(label, again, fn) {
 function field(label, input, hint) { return h('label', null, label, input, hint && h('small', null, hint)); }
 function select(name, options, value) { return h('select', { name }, options.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return h('option', { value: v, selected: v === value }, t); })); }
 /** Runs left this month, or null for someone without a limit. */
-const left = q => { const u = me.user && me.usage[q]; return !u || u.limit == null ? null : Math.max(0, u.limit - u.used); };
-const leftText = (q, what = '') => left(q) ? `${left(q)} of ${me.usage[q].limit}${what} left` : what ? `No${what} left` : `Used up, resets on ${me.resets}`;
+const left = q => { const u = me.user && me.usage[q]; return !u || u.limit == null ? null : Math.max(0, u.limit - u.used) + (me.paid?.[q] || 0); };
+const leftText = (q, what = '') => me.paid?.[q] ? `${left(q)}${left(q) === 1 ? what.replace(/s$/, '') : what} left` : left(q) ? `${left(q)} of ${me.usage[q].limit}${what} left` : what ? `No${what} left` : `Used up, resets on ${me.resets}`;
 const SUPPORT = 'partner.support@pingnetwork.in';
 const talk = (what, cls = 'btn.small') => h('a.' + cls, { href: `mailto:${SUPPORT}?subject=${encodeURIComponent('I need more runs on PING Intel')}&body=${encodeURIComponent(`Hi Ping team,\n\nI've used all my ${what} runs for ${me.month} and would like to do more. Please contact me.\n\nMy channel: \nMy phone number: \n`)}` }, 'Talk to Ping');
+const rupees = n => '₹' + n.toLocaleString('en-IN');
+/** Buys one extra run on Razorpay's own page, then waits for the server to hear from Razorpay that it was paid. */
+function buy(q) {
+  const box = h('div.stack', { 'aria-live': 'polite' }), price = rupees(me.prices[q]);
+  const test = me.pay_test && h('p', null, h('span.tag.mid', null, 'Test mode, no real money'));
+  const arrived = async r => { if (!r.paid.includes(q)) return false; await load(); toast('Payment received. Your extra run is ready.'); route(); return true; };
+  function waiting(url) {
+    const mine = poll, until = Date.now() + 10 * 60e3;
+    box.replaceChildren(...[test, h('p', null, h('b', null, 'Waiting for your payment')), h('p', null, `Pay ${price} on the Razorpay page, then come back here. Your run opens by itself.`),
+      h('div.row', null, h('a.btn.go', { href: url, target: '_blank', rel: 'noopener' }, 'Open the payment page'), act('I have paid', async () => { if (!await arrived(await api('pay/check', 'POST'))) toast('Razorpay hasn\'t confirmed it yet. Give it a minute and try again.'); }, 'btn'))].filter(Boolean));
+    const again = () => setTimeout(async () => { if (mine !== poll || Date.now() > until) return; try { if (await arrived(await api('pay/check', 'POST'))) return; } catch { } again(); }, 6000);
+    again();
+  }
+  if (me.waiting?.[q]) { waiting(me.waiting[q]); return box; }
+  box.append(...[test, h('p', null, `Get one more ${tool(q).name} run for ${price}. It doesn't expire, and if the run fails you can use it again.`), h('div', null, act(`Pay ${price}`, async () => {
+    const r = await api('pay', 'POST', { tool: q });
+    if (r.paid) return void await arrived(r);
+    waiting(r.url);
+  }, 'btn.go')), h('p.small.soft', null, 'You pay on Razorpay\'s page. Your card and UPI details never reach PING Intel.')].filter(Boolean));
+  return box;
+}
 function usedUp(q) {
   const what = q === 'ranks' ? 'rank check' : tool(q).name;
-  return h('div.note', null, h('b', null, `You've used all your ${what}${q === 'ranks' ? 's' : ' runs'} for ${me.month}`), h('p', null, `They reset on ${me.resets}. Your earlier reports still open.`), isCreator() ? [h('p', { style: 'margin:10px 0' }, 'Need more before then?'), talk(what), h('p.small', { style: 'margin-top:10px' }, `Or write to ${SUPPORT}.`)] : h('p', null, 'Ask an admin if you need more.'));
+  return h('div.note', null, h('b', null, `You've used all your ${what}${q === 'ranks' ? 's' : ' runs'} for ${me.month}`), h('p', null, `They reset on ${me.resets}. Your earlier reports still open.`), isCreator() ? [me.prices?.[q] && h('div', { style: 'margin:14px 0' }, buy(q)), h('p', { style: 'margin:10px 0' }, me.prices?.[q] ? 'Need more than one?' : 'Need more before then?'), talk(what), h('p.small', { style: 'margin-top:10px' }, `Or write to ${SUPPORT}.`)] : h('p', null, 'Ask an admin if you need more.'));
 }
 /** Form that sends its fields as JSON and opens the running report. */
 function toolForm(path, button, fields, shape) {
@@ -543,6 +564,7 @@ async function adminPage() {
     block('Monthly runs per person', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, h('th', null, 'Tool'), h('th', null, 'Ping team'), h('th', null, 'Creators'))), h('tbody', null, Object.entries(me.tools).map(([t, n]) => h('tr', null, h('td', null, n), cell('team', t), cell('creator', t)))))), h('p.small.soft', null, 'Admins have no limit. Limits reset on the 1st, India time.')),
     block('Who can sign in', field('Access', mode), field('Invited creators', invited, 'One email per line.'), h('div', null, act('Save limits and access', async () => { const L = {}; for (const r in limits) { L[r] = {}; for (const t in limits[r]) { if (!limits[r][t].reportValidity()) return; L[r][t] = +limits[r][t].value; } } await api('admin', 'PUT', { limits: L, mode: mode.value, invited: invited.value.split('\n') }); toast('Saved.'); }, 'btn.go'))),
     block('Who used what this month', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Person', 'Role', ...TEAM_TOOLS.map(t => t.short), 'Rank checks'].map(x => h('th', null, x)))), h('tbody', null, d.people.map(p => h('tr', null, h('td', null, p.email), h('td', null, p.role || 'no access'), [...TEAM_TOOLS.map(t => t.id), 'ranks'].map(id => h('td', null, String(p.used[id]))))))))),
+    block('Payments', d.payments.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Creator', 'Tool', 'Amount', 'Paid on', 'Run', 'Razorpay ID'].map(x => h('th', null, x)))), h('tbody', null, d.payments.map(p => h('tr', null, h('td', null, p.email), h('td', null, TEAM_TOOLS.find(t => t.id === p.tool)?.short), h('td', { style: 'white-space:nowrap' }, rupees(p.amount / 100), p.test ? ' (test)' : ''), h('td', { style: 'white-space:nowrap' }, new Date(p.paid * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })), h('td', null, p.used ? 'Used' : 'Not used yet'), h('td', null, p.payment_id)))))) : h('p.soft', null, 'No payments yet.')),
     block('Creator reports', h('p.small.soft', null, `A copy of every report a creator downloads. Only admins see this list. Copies are deleted ${d.days} days after the report was made, or when the channel is removed.`),
       d.drive ? h('p', null, 'Each copy also goes to Google Drive. ', d.folder && out(d.folder, 'Open the Drive folder')) : h('p.note', null, 'Google Drive isn\'t connected, so these copies are only on this server. The Setup check above shows what to add.'),
       d.copies.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Creator', 'Report', 'Tool', 'Downloaded', d.drive && 'Drive', ''].filter(x => x !== false).map(x => h('th', null, x)))), h('tbody', null, d.copies.map(c => { const row = h('tr', null, h('td', null, c.email), h('td', null, h('a', { href: `${ROOT}/api/admin/copies/${c.job}` }, c.title || c.name)), h('td', null, TEAM_TOOLS.find(t => t.id === c.tool)?.short), h('td', { style: 'white-space:nowrap' }, new Date(c.at * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })), d.drive && h('td', null, c.url ? out(c.url, 'Open') : act(c.drive === 'failed' ? 'Send again' : 'Send to Drive', async () => { await api(`admin/copies/${c.job}/drive`, 'POST'); toast('Sending. Open this page again in a minute.'); }, 'link')), h('td', null, sure('Remove', 'Press again to remove', async () => { await api('admin/copies/' + c.job, 'DELETE'); row.remove(); }))); return row; })))) : h('p.soft', null, 'Nothing yet. A creator\'s report appears here when they download it.')),

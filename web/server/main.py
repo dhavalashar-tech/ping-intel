@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from . import auth, settings as S, store
 from .auth import admin_user, current_user, staff
 from .engines import audience, channels, matcher, reupload
-from . import drive
+from . import drive, pay
 from .jobs import ToolError, submit
 from tools.pitch import db as pitch_db
 
@@ -169,8 +169,34 @@ def me(request: Request):
     except HTTPException:
         return {**base, "user": None}
     used = store.used(u["email"])
+    if u["role"] == "creator" and pay.ready():
+        base |= {"prices": S.PRICES, "pay_test": pay.test_mode(), "waiting": {p["tool"]: p["url"] for p in store.unpaid(u["email"], time.time() - pay.OPEN_FOR)}}
+    if u["role"] == "creator":
+        base["paid"] = store.paid_runs(u["email"])
     return {**base, "user": {k: u[k] for k in ("email", "name", "picture", "role", "viewing")}, **store.month_words(),
             "usage": {t: {"used": used[t], "limit": limit_for(u, t)} for t in S.QUOTAS}}
+
+
+# ---------- extra runs ----------
+class Buy(BaseModel):
+    tool: Literal["audience", "reupload", "matcher", "pitch", "diagnosis"]
+
+
+@app.post("/api/pay")
+def buy(b: Buy, u=Depends(current_user)):
+    if u["role"] != "creator":
+        raise ToolError("Only creators buy runs. Ask an admin if you need more.")
+    if store.used(u["email"])[b.tool] < limit_for(u, b.tool) or store.paid_runs(u["email"]).get(b.tool):
+        raise ToolError("You still have a run left. Use that one first.")
+    pay.check(u)                                       # an earlier page may have been paid in the meantime
+    if store.paid_runs(u["email"]).get(b.tool):
+        return {"paid": [b.tool]}
+    return pay.start(u, b.tool)
+
+
+@app.post("/api/pay/check")
+def buy_check(u=Depends(current_user)):
+    return {"paid": pay.check(u)}
 
 
 # ---------- running a tool ----------
@@ -498,7 +524,7 @@ def admin(u=Depends(admin_user)):
     store.cleanup()
     return {"keys": S.key_status(), "limits": store.limits(), "access": store.access(), "people": [
         {**p, "role": auth.role_of(p["email"], p["hd"])} for p in store.usage_table()],
-        "cases": store.list_cases(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
+        "payments": store.list_payments(), "cases": store.list_cases(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
         "days": S.RETENTION_DAYS, "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
 
 
@@ -523,6 +549,14 @@ def test_keys(u=Depends(admin_user)):
             out["anthropic"] = "Key not accepted"
         except anthropic.APIError:
             out["anthropic"] = "Couldn't reach Claude"
+    if S.RAZORPAY_KEY_ID or S.RAZORPAY_KEY_SECRET:
+        try:
+            if not pay.ready():
+                raise ToolError("Both keys are needed, and live keys also need PAYMENTS_LIVE")
+            pay.call("GET", "payments?count=1")
+            out["razorpay"] = "Working"
+        except ToolError as e:
+            out["razorpay"] = str(e)
     if S.env("DRIVE_COPY_URL") or S.env("DRIVE_COPY_KEY"):
         try:
             if not drive.ready():

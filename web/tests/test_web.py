@@ -17,7 +17,7 @@ import pandas as pd  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from web import make_samples as samples  # noqa: E402
-from web.server import auth, main, settings as S, store  # noqa: E402
+from web.server import auth, main, pay, settings as S, store  # noqa: E402
 from web.server.engines import audience, channels, matcher, reupload  # noqa: E402
 
 H = {"x-ping-intel": "1"}
@@ -30,7 +30,7 @@ U2 = "https://youtu.be/aaaaaaaaaaa"
 def server():
     with TestClient(main.app, base_url="https://mcn.pingnetwork.in") as c:
         with store.db() as d:
-            for t in ("usage", "jobs", "sessions", "settings", "members", "cases"):
+            for t in ("usage", "jobs", "sessions", "settings", "members", "cases", "payments"):
                 d.execute(f"DELETE FROM {t}")
         yield c
 
@@ -798,3 +798,86 @@ def test_launch_films_are_served_and_allowed():
         for d in ("", "-morning", "-evening"):
             assert c.get(f"/launch/film-{v}{d}.mp4").headers["content-type"] == "video/mp4" and c.get(f"/launch/start-{v}{d}.jpg").status_code == 200
         assert c.get(f"/launch/orbit-{v}.mp4").status_code == 200 and c.get(f"/launch/orbit-{v}.jpg").status_code == 200
+
+
+# ---------- extra runs with Razorpay ----------
+@pytest.fixture()
+def razorpay(monkeypatch):
+    links = {}
+
+    def call(method, path, body=None):
+        if method == "POST":
+            pid = f"plink_{len(links)}"
+            links[pid] = {**body, "id": pid, "short_url": f"https://rzp.io/{pid}", "status": "created", "amount_paid": 0, "payments": []}
+            return links[pid]
+        return links[path.split("/")[1]]
+    monkeypatch.setattr(S, "RAZORPAY_KEY_ID", "rzp_test_x")
+    monkeypatch.setattr(S, "RAZORPAY_KEY_SECRET", "y")
+    monkeypatch.setattr(pay, "call", call)
+    return links
+
+
+def settle(link, **k):
+    link.update({"status": "paid", "amount_paid": link["amount"], "payments": [{"payment_id": "pay_1"}], **k})
+
+
+def creator(server, limit=0):
+    store.set_setting("access", {"mode": "open", "invited": []})
+    store.set_setting("limits", {"creator": {"audience": limit, "diagnosis": limit}})
+    return signed_in(server, "c@gmail.com", "")
+
+
+def test_paid_run_opens_once_and_only_after_razorpay_says_paid(server, monkeypatch, razorpay):
+    monkeypatch.setattr(S, "PRICES", {"audience": 250})
+    monkeypatch.setattr(audience, "video", lambda *a: lambda say: ({"kind": "x"}, None, ""))
+    c, run = creator(server), lambda: c.post("/intel/api/audience/video", json={"url": U}, headers=H)
+    assert run().status_code == 429 and c.get("/intel/api/me").json()["prices"] == {"audience": 250}
+    r = c.post("/intel/api/pay", json={"tool": "audience"}, headers=H).json()
+    assert r["url"] == "https://rzp.io/plink_0" and razorpay["plink_0"]["amount"] == 25000
+    assert c.post("/intel/api/pay", json={"tool": "audience"}, headers=H).json() == r and len(razorpay) == 1       # same page again, not a second one
+    assert c.post("/intel/api/pay/check", headers=H).json() == {"paid": []} and run().status_code == 429
+    settle(razorpay["plink_0"], amount_paid=100)
+    assert c.post("/intel/api/pay/check", headers=H).json() == {"paid": []}                                        # part of the money isn't enough
+    settle(razorpay["plink_0"], reference_id="someone-else")
+    assert c.post("/intel/api/pay/check", headers=H).json() == {"paid": []}
+    razorpay["plink_0"]["reference_id"] = store.unpaid("c@gmail.com", 0)[0]["ref"]
+    assert c.post("/intel/api/pay/check", headers=H).json() == {"paid": ["audience"]}
+    assert c.post("/intel/api/pay/check", headers=H).json() == {"paid": []}                                        # counted once
+    assert c.get("/intel/api/me").json()["paid"] == {"audience": 1}
+    assert c.post("/intel/api/pay", json={"tool": "audience"}, headers=H).status_code == 400                       # no second purchase while one is left
+    assert finish(c, run())["status"] == "done" and run().status_code == 429
+    signed_in(server, "boss@pingnetwork.in")
+    p = c.get("/intel/api/admin").json()["payments"]
+    assert len(p) == 1 and p[0]["amount"] == 25000 and p[0]["used"] and p[0]["test"] and p[0]["payment_id"] == "pay_1"
+
+
+def test_failed_paid_run_can_be_used_again(server, monkeypatch, razorpay):
+    monkeypatch.setattr(S, "PRICES", {"audience": 250})
+
+    def broken(*a):
+        def go(say):
+            raise RuntimeError("no")
+        return go
+    monkeypatch.setattr(audience, "video", broken)
+    c = creator(server)
+    c.post("/intel/api/pay", json={"tool": "audience"}, headers=H)
+    settle(razorpay["plink_0"])
+    c.post("/intel/api/pay/check", headers=H)
+    assert finish(c, c.post("/intel/api/audience/video", json={"url": U}, headers=H))["status"] == "failed"
+    assert c.get("/intel/api/me").json()["paid"] == {"audience": 1}
+
+
+def test_free_runs_first_and_team_never_pays(server, razorpay):
+    c = creator(server, 1)
+    assert c.post("/intel/api/pay", json={"tool": "diagnosis"}, headers=H).status_code == 400
+    assert c.post("/intel/api/pay", json={"tool": "audience"}, headers=H).status_code == 400                       # and no price means not for sale
+    signed_in(server)
+    assert "prices" not in c.get("/intel/api/me").json() and c.post("/intel/api/pay", json={"tool": "diagnosis"}, headers=H).status_code == 400
+
+
+def test_live_keys_do_nothing_without_the_switch(server, monkeypatch):
+    monkeypatch.setattr(S, "RAZORPAY_KEY_ID", "rzp_live_x")
+    monkeypatch.setattr(S, "RAZORPAY_KEY_SECRET", "y")
+    assert not pay.ready() and "prices" not in creator(server).get("/intel/api/me").json()
+    monkeypatch.setattr(S, "PAYMENTS_LIVE", True)
+    assert pay.ready() and not pay.test_mode()

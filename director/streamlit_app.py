@@ -65,6 +65,8 @@ def start(origin: str):
         # Storage here is wiped on restart anyway, so a fresh key each time loses nothing.
         "TOKEN_ENCRYPTION_KEY": secret("pitch", "TOKEN_ENCRYPTION_KEY") or Fernet.generate_key().decode(),
         "YT_TRANSCRIPT_IO_TOKEN": secret("reupload", "YT_TRANSCRIPT_IO_TOKEN"),
+        # Test keys only: storage is wiped on restart here, so this version never takes real money (PAYMENTS_LIVE stays off).
+        "RAZORPAY_KEY_ID": secret("RAZORPAY_KEY_ID"), "RAZORPAY_KEY_SECRET": secret("RAZORPAY_KEY_SECRET"), "RUN_PRICES": secret("RUN_PRICES"), "PAYMENTS_LIVE": "0",
         "DRIVE_COPY_URL": secret("DRIVE_COPY_URL"), "DRIVE_COPY_KEY": secret("DRIVE_COPY_KEY")})
     from web.server import main, store
     from web.server.engines import channels

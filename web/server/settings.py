@@ -51,6 +51,11 @@ ENCRYPTION_KEY = env("TOKEN_ENCRYPTION_KEY")
 REDIRECT_URI = env("REDIRECT_URI", f"{BASE_URL}/oauth/callback")   # register exactly this in Google Cloud
 INVITE_URL = env("INVITE_URL", f"{BASE_URL}/connect/")
 
+# Extra runs a creator can buy once the free ones are used. Prices in rupees, e.g. RUN_PRICES="diagnosis=250,audience=100".
+RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID")
+RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET")
+PAYMENTS_LIVE = env("PAYMENTS_LIVE") == "1"           # real money needs this as well as live keys
+
 # Password-free sign-in for a developer's own machine. Ignored on any real address.
 DEV_LOGIN = env("DEV_LOGIN") == "1" and urlsplit(BASE_URL).hostname in ("localhost", "127.0.0.1")
 
@@ -61,6 +66,7 @@ TOOLS = {
     "pitch": "PING Pitch",
     "diagnosis": "Channel Diagnosis",
 }
+PRICES = {t.strip(): int(p) for t, _, p in (x.partition("=") for x in env("RUN_PRICES", "diagnosis=250").split(",")) if t.strip() in TOOLS and p.strip().isdigit() and int(p) > 0}
 # What is counted. A rank check is part of the Feed Matcher but uses no AI, so it has a limit of its own.
 QUOTAS = {**TOOLS, "ranks": "Search rank checks"}
 # Runs per person per calendar month (India time). An admin changes these on the Admin page. None = no limit.
@@ -88,6 +94,9 @@ def key_status() -> list[dict]:
          "vars": "YT_TRANSCRIPT_IO_TOKEN", "for": "Backup transcripts when YouTube blocks the server"},
         {"id": "drive", "name": "Google Drive copies", "ok": bool(env("DRIVE_COPY_URL") and env("DRIVE_COPY_KEY")), "needed": False,
          "vars": "DRIVE_COPY_URL, DRIVE_COPY_KEY", "for": "Keeping Ping's copies of creator reports in a private Drive folder"},
+        {"id": "razorpay", "name": "Razorpay" + (" (test mode)" if RAZORPAY_KEY_ID.startswith("rzp_test_") else ""), "needed": False,
+         "ok": bool(RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET) and (RAZORPAY_KEY_ID.startswith("rzp_test_") or PAYMENTS_LIVE),
+         "vars": "RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET", "for": "Creators buying extra runs"},
         {"id": "email", "name": "Case email", "ok": bool(env("SMTP_HOST") and env("CASE_EMAIL_TO")), "needed": False,
          "vars": "SMTP_HOST, SMTP_USER, SMTP_PASSWORD, CASE_EMAIL_TO", "for": "Emailing Ping Shield cases to the team"},
     ]

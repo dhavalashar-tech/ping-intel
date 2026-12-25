@@ -63,6 +63,9 @@ ADMIN_EMAILS = "you@gmail.com"          # commas between several
 INVITED_EMAILS = "someone@gmail.com"    # who else may sign in
 # ACCESS = "open"                       # or let any Google account in, with creator limits
 # DEMO_PASSWORD = ""                    # optional shared backup password, signs in as admin
+# RAZORPAY_KEY_ID = "rzp_test_..."      # optional, lets creators buy an extra run. Test keys only here
+# RAZORPAY_KEY_SECRET = ""
+# RUN_PRICES = "diagnosis=250"          # rupees per extra run, commas between several tools
 
 [auth]
 redirect_uri = "https://YOUR-APP.streamlit.app/oauth2callback"

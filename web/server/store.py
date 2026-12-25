@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, job TEXT, email TEXT, tit
   summary TEXT, csv TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS copies (job TEXT PRIMARY KEY, email TEXT, tool TEXT, title TEXT, channel_id TEXT, name TEXT, kind TEXT,
   data BLOB, at REAL, made REAL, drive TEXT DEFAULT '', url TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, ref TEXT, email TEXT, tool TEXT, amount INTEGER, url TEXT, test INTEGER,
+  created REAL, status TEXT DEFAULT 'open', paid REAL, payment_id TEXT DEFAULT '', job TEXT DEFAULT '');
 """
 
 
@@ -54,7 +56,7 @@ def init() -> None:
         for r in c.execute("SELECT id FROM jobs WHERE status IN ('queued','running')").fetchall():
             c.execute("UPDATE jobs SET status='failed', error=?, finished=? WHERE id=?",
                       ("The server restarted during this run. It wasn't counted, so please run it again.", time.time(), r["id"]))
-            c.execute("DELETE FROM usage WHERE job=?", (r["id"],))
+            _give_back(c, r["id"])
     cleanup()
 
 
@@ -155,6 +157,51 @@ def used(email: str) -> dict:
     return {t: 0 for t in S.QUOTAS} | {r["tool"]: r["n"] for r in rows}
 
 
+def _give_back(c, jid: str) -> None:
+    """Failed runs are free, and a paid run can be used again."""
+    c.execute("DELETE FROM usage WHERE job=?", (jid,))
+    c.execute("UPDATE payments SET job='' WHERE job=?", (jid,))
+
+
+# ---------- extra runs bought with Razorpay ----------
+def add_payment(pid: str, ref: str, email: str, tool: str, amount: int, url: str, test: bool) -> None:
+    with db() as c:
+        c.execute("INSERT INTO payments (id,ref,email,tool,amount,url,test,created) VALUES (?,?,?,?,?,?,?,?)", (pid, ref, email, tool, amount, url, int(test), time.time()))
+
+
+def open_payment(email: str, tool: str, amount: int, since: float) -> dict | None:
+    with db() as c:
+        r = c.execute("SELECT * FROM payments WHERE email=? AND tool=? AND amount=? AND status='open' AND created>? ORDER BY created DESC LIMIT 1",
+                      (email, tool, amount, since)).fetchone()
+    return dict(r) if r else None
+
+
+def unpaid(email: str, since: float) -> list[dict]:
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM payments WHERE email=? AND status='open' AND created>? ORDER BY created DESC LIMIT 5", (email, since))]
+
+
+def mark_paid(pid: str, payment_id: str) -> bool:
+    """True only the first time, so one payment can never add two runs."""
+    with db() as c:
+        return c.execute("UPDATE payments SET status='paid', paid=?, payment_id=? WHERE id=? AND status='open'", (time.time(), payment_id, pid)).rowcount == 1
+
+
+def close_payment(pid: str) -> None:
+    with db() as c:
+        c.execute("UPDATE payments SET status='closed' WHERE id=? AND status='open'", (pid,))
+
+
+def paid_runs(email: str) -> dict:
+    with db() as c:
+        return {r["tool"]: r["n"] for r in c.execute("SELECT tool, COUNT(*) n FROM payments WHERE email=? AND status='paid' AND job='' GROUP BY tool", (email,))}
+
+
+def list_payments() -> list[dict]:
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT email,tool,amount,test,paid,payment_id,job<>'' AS used FROM payments WHERE status='paid' ORDER BY paid DESC LIMIT 500")]
+
+
 def start_job(email: str, tool: str, title: str, limit: int | None, quota: str = "") -> str:
     """Count the run and create the job in one step, so two quick clicks can't slip past the limit."""
     jid = secrets.token_hex(10)
@@ -163,8 +210,12 @@ def start_job(email: str, tool: str, title: str, limit: int | None, quota: str =
         try:
             n = c.execute("SELECT COUNT(*) FROM usage WHERE email=? AND tool=? AND month=?", (email, quota or tool, month())).fetchone()[0]
             if limit is not None and n >= limit:
-                raise LimitReached
-            c.execute("INSERT INTO usage (email,tool,month,job,at) VALUES (?,?,?,?,?)", (email, quota or tool, month(), jid, time.time()))
+                # The free runs are used up: spend a paid one, if there is one.
+                if not c.execute("UPDATE payments SET job=? WHERE id=(SELECT id FROM payments WHERE email=? AND tool=? AND status='paid' AND job='' "
+                                 "ORDER BY paid LIMIT 1)", (jid, email, quota or tool)).rowcount:
+                    raise LimitReached
+            else:
+                c.execute("INSERT INTO usage (email,tool,month,job,at) VALUES (?,?,?,?,?)", (email, quota or tool, month(), jid, time.time()))
             c.execute("INSERT INTO jobs (id,email,tool,title,status,step,created) VALUES (?,?,?,?,'queued','Waiting to start',?)",
                       (jid, email, tool, title[:200], time.time()))
             c.execute("COMMIT")
@@ -193,7 +244,7 @@ def job_done(jid: str, result: dict, pdf: bytes | None, pdf_name: str) -> None:
 def job_failed(jid: str, error: str) -> None:
     with db() as c:
         c.execute("UPDATE jobs SET status='failed', error=?, finished=? WHERE id=?", (error[:600], time.time(), jid))
-        c.execute("DELETE FROM usage WHERE job=?", (jid,))     # failed runs are free
+        _give_back(c, jid)
 
 
 def get_job(jid: str) -> dict | None:
