@@ -1166,7 +1166,9 @@ def _closing(pdf, data, voice, title, contact_email, booking_link, prepared_by):
         lines.append(f"Email: {contact_email}")
     if booking_link:
         lines.append(f"Book a call: {booking_link}")
-    lines.append(f"Report prepared with {prepared_by}  ·  pingnetwork.in")
+    if prepared_by:                       # empty in a white-label report
+        lines.append(f"Report prepared with {prepared_by}  ·  pingnetwork.in")
+    lines = lines or [f"Get in touch with {title} to get started."]
     pdf.multi_cell(full - 16, 5.2, "\n".join(lines), new_x="LMARGIN", new_y="NEXT")
     pdf.set_y(y + 38)
 
@@ -1984,9 +1986,12 @@ def _diagnosis_body(pdf, data, start, end, contact_email, booking_link, voice):
 
 
 def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections=None, prepared_for="",
-              mode="pitch", contact_email="", booking_link=""):
-    """mode='pitch' -> brand-facing media kit; mode='diagnosis' -> full internal audit."""
+              mode="pitch", contact_email="", booking_link="", white=False):
+    """mode='pitch' -> brand-facing media kit; mode='diagnosis' -> full internal audit. white=True leaves out Ping's name and logo."""
     pitch = mode != "diagnosis"
+    white = white and pitch
+    if white:
+        prepared_by = ""
     if sections is not None:
         dropped = {k for sec, keys in SECTION_KEYS.items() if sec not in sections for k in keys}
         data = {k: v for k, v in data.items() if k not in dropped}
@@ -2000,7 +2005,7 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
     title = info.get("snippet", {}).get("title", "YouTube channel")
     channel_id = info.get("id", "")
     stats = info.get("statistics", {})
-    pdf.footer_text = (f"Ping Network · {title} · YouTube Analytics data, read-only access granted by the channel owner")
+    pdf.footer_text = (f"{'' if white else 'Ping Network · '}{title} · YouTube Analytics data, read-only access granted by the channel owner")
     pdf.add_page()
 
     # ---- cover band
@@ -2008,14 +2013,14 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
     pdf.rect(0, 0, pdf.w, 44, style="F")
     pdf.set_fill_color(*ACCENT)
     pdf.rect(0, 44, pdf.w, 1.4, style="F")
-    if LOGO.is_file():
+    if LOGO.is_file() and not white:
         pdf.set_fill_color(255, 255, 255)
         pdf.rect(pdf.w - 15 - 32, 11, 32, 16, style="F", round_corners=True, corner_radius=2.5)
         pdf.image(str(LOGO), x=pdf.w - 15 - 32 + 4, y=13, w=24, h=12, keep_aspect_ratio=True)
     pdf.set_xy(15, 10)
     pdf.set_font("Noto", "B", 9)
     pdf.set_text_color(*DEEP)
-    pdf.cell(0, 5, "PING NETWORK  ·  " + ("BRAND PITCH" if pitch else "CHANNEL DIAGNOSIS"),
+    pdf.cell(0, 5, ("" if white else "PING NETWORK  ·  ") + ("BRAND PITCH" if pitch else "CHANNEL DIAGNOSIS"),
              new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Noto", "B", 20)
     pdf.set_text_color(255, 255, 255)
@@ -2024,7 +2029,7 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
     pdf.set_text_color(*DEEP)
     pdf.cell(0, 5, f"Period: {start:%d %b %Y} – {end:%d %b %Y}     Channel ID: {channel_id}",
              new_x="LMARGIN", new_y="NEXT")
-    who = f"Prepared for {prepared_for} by {prepared_by}" if prepared_for else f"Prepared by {prepared_by}"
+    who = " ".join(["Prepared", *([f"for {prepared_for}"] if prepared_for else []), *([f"by {prepared_by}"] if prepared_by else [])])
     pdf.cell(0, 5, f"{who} on {_today():%d %b %Y}", new_x="LMARGIN", new_y="NEXT")
     pdf.set_y(52)
 

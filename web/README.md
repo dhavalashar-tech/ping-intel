@@ -65,7 +65,7 @@ INVITED_EMAILS = "someone@gmail.com"    # who else may sign in
 # DEMO_PASSWORD = ""                    # optional shared backup password, signs in as admin
 # RAZORPAY_KEY_ID = "rzp_test_..."      # optional, lets creators buy an extra run. Test keys only here
 # RAZORPAY_KEY_SECRET = ""
-# RUN_PRICES = "diagnosis=250"          # rupees per extra run, commas between several tools
+# RUN_PRICES = "audience=75,audience_channel=100,diagnosis=250,pitch=1000,pitch_white=1200"   # rupees, these are the defaults
 
 [auth]
 redirect_uri = "https://YOUR-APP.streamlit.app/oauth2callback"

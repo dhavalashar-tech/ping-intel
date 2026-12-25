@@ -215,7 +215,7 @@ def build(data: dict, start, end, mode: str, voices: dict, opts: dict) -> bytes:
     with _pdf_lock:
         return report.build_pdf(data, start, end, voice=voices or None, sections=sections, mode=mode,
                                 prepared_for=opts.get("brand", ""), contact_email=opts.get("contact", ""),
-                                booking_link=opts.get("booking", ""))
+                                booking_link=opts.get("booking", ""), white=bool(opts.get("white")))
 
 
 def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: list) -> dict:
@@ -238,7 +238,7 @@ def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: l
     daily = data.get("daily")
     title = sn.get("title", "YouTube channel")
     return {
-        "kind": mode, "title": f"{title} for {opts['brand']}" if pitch and opts.get("brand") else title,
+        "kind": mode, "white": bool(opts.get("white")), "title": f"{title} for {opts['brand']}" if pitch and opts.get("brand") else title,
         "channel": {"title": title, "handle": sn.get("customUrl", ""), "thumbnail": sn.get("thumbnails", {}).get("default", {}).get("url", ""),
                     "subscribers": int(st.get("subscriberCount", 0) or 0), "views": int(st.get("viewCount", 0) or 0)},
         "start": start.isoformat(), "end": end.isoformat(), "tiles": tiles, "changes": notes_by_tile, "points": points, "brand": opts.get("brand", ""),

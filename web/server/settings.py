@@ -51,7 +51,7 @@ ENCRYPTION_KEY = env("TOKEN_ENCRYPTION_KEY")
 REDIRECT_URI = env("REDIRECT_URI", f"{BASE_URL}/oauth/callback")   # register exactly this in Google Cloud
 INVITE_URL = env("INVITE_URL", f"{BASE_URL}/connect/")
 
-# Extra runs a creator can buy once the free ones are used. Prices in rupees, e.g. RUN_PRICES="diagnosis=250,audience=100".
+# Runs a creator can buy with Razorpay. RUN_PRICES changes the prices below, in rupees, e.g. "audience=75,diagnosis=250".
 RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID")
 RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET")
 PAYMENTS_LIVE = env("PAYMENTS_LIVE") == "1"           # real money needs this as well as live keys
@@ -66,7 +66,19 @@ TOOLS = {
     "pitch": "PING Pitch",
     "diagnosis": "Channel Diagnosis",
 }
-PRICES = {t.strip(): int(p) for t, _, p in (x.partition("=") for x in env("RUN_PRICES", "diagnosis=250").split(",")) if t.strip() in TOOLS and p.strip().isdigit() and int(p) > 0}
+# What a creator can buy, and what Razorpay's page calls it. The last two have no free runs.
+SOLD = {
+    "audience": "Audience Voice Notes: one video",
+    "audience_channel": "Audience Voice Notes: a channel's latest videos",
+    "diagnosis": "Channel Diagnosis: one report",
+    "pitch": "My Media Kit: one brand pitch",
+    "pitch_white": "My Media Kit: one report without Ping branding",
+    "matcher": "Suggested Feed Matcher: one comparison",
+    "reupload": "Reupload Finder: one scan",
+}
+PAID_ONLY = {"audience_channel": "audience", "pitch_white": "pitch"}
+PRICES = {t.strip(): int(p) for t, _, p in (x.partition("=") for x in env("RUN_PRICES", "audience=75,audience_channel=100,diagnosis=250,pitch=1000,pitch_white=1200").split(","))
+          if t.strip() in SOLD and p.strip().isdigit() and int(p) > 0}
 # What is counted. A rank check is part of the Feed Matcher but uses no AI, so it has a limit of its own.
 QUOTAS = {**TOOLS, "ranks": "Search rank checks"}
 # Runs per person per calendar month (India time). An admin changes these on the Admin page. None = no limit.

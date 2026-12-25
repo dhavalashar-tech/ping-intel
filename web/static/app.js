@@ -69,15 +69,25 @@ function field(label, input, hint) { return h('label', null, label, input, hint 
 function select(name, options, value) { return h('select', { name }, options.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return h('option', { value: v, selected: v === value }, t); })); }
 /** Runs left this month, or null for someone without a limit. */
 const left = q => { const u = me.user && me.usage[q]; return !u || u.limit == null ? null : Math.max(0, u.limit - u.used) + (me.paid?.[q] || 0); };
-const leftText = (q, what = '') => me.paid?.[q] ? `${left(q)}${left(q) === 1 ? what.replace(/s$/, '') : what} left` : left(q) ? `${left(q)} of ${me.usage[q].limit}${what} left` : what ? `No${what} left` : `Used up, resets on ${me.resets}`;
+const leftText = (q, what = '') => me.paid?.[q] ? `${left(q)}${left(q) === 1 ? what.replace(/s$/, '') : what} left` : left(q) ? `${left(q)} of ${me.usage[q].limit}${what} left` : what ? `No${me.prices?.[q] ? ' free' : ''}${what} left` : `Used up, resets on ${me.resets}`;
 const SUPPORT = 'partner.support@pingnetwork.in';
 const talk = (what, cls = 'btn.small') => h('a.' + cls, { href: `mailto:${SUPPORT}?subject=${encodeURIComponent('I need more runs on PING Intel')}&body=${encodeURIComponent(`Hi Ping team,\n\nI've used all my ${what} runs for ${me.month} and would like to do more. Please contact me.\n\nMy channel: \nMy phone number: \n`)}` }, 'Talk to Ping');
+/* What a creator can buy. `free` says what the free allowance was, `line` says what one payment gives. */
+const BUY = {
+  audience: { free: n => n === 1 ? 'video' : n + ' videos', line: 'Read one more video\'s comments' },
+  audience_channel: { line: 'Read the comments on your latest 20 videos in one report' },
+  diagnosis: { free: n => n === 1 ? 'Diagnosis' : n + ' Diagnosis reports', line: 'Run one more Diagnosis' },
+  pitch: { free: n => n === 1 ? 'brand pitch' : n + ' brand pitches', line: 'Make one more brand pitch' },
+  pitch_white: { line: 'Make one report without Ping\'s name or logo' },
+  matcher: { free: n => n === 1 ? 'comparison' : n + ' comparisons', line: 'Compare one more video' },
+  reupload: { free: n => n === 1 ? 'scan' : n + ' scans', line: 'Run one more scan' },
+};
 const rupees = n => '₹' + n.toLocaleString('en-IN');
 /** Buys one extra run on Razorpay's own page, then waits for the server to hear from Razorpay that it was paid. */
 function buy(q) {
   const box = h('div.stack', { 'aria-live': 'polite' }), price = rupees(me.prices[q]);
   const test = me.pay_test && h('p', null, h('span.tag.mid', null, 'Test mode, no real money'));
-  const arrived = async r => { if (!r.paid.includes(q)) return false; await load(); toast('Payment received. Your extra run is ready.'); route(); return true; };
+  const arrived = async r => { if (!r.paid.includes(q)) return false; await load(); toast('Payment received. You can start now.'); route(); return true; };
   function waiting(url) {
     const mine = poll, until = Date.now() + 10 * 60e3;
     box.replaceChildren(...[test, h('p', null, h('b', null, 'Waiting for your payment')), h('p', null, `Pay ${price} on the Razorpay page, then come back here. Your run opens by itself.`),
@@ -86,7 +96,7 @@ function buy(q) {
     again();
   }
   if (me.waiting?.[q]) { waiting(me.waiting[q]); return box; }
-  box.append(...[test, h('p', null, `Get one more ${tool(q).name} run for ${price}. It doesn't expire, and if the run fails you can use it again.`), h('div', null, act(`Pay ${price}`, async () => {
+  box.append(...[test, h('p', null, `${BUY[q].line} for ${price}. It doesn't expire, and if the run fails you can use it again.`), h('div', null, act(`Pay ${price}`, async () => {
     const r = await api('pay', 'POST', { tool: q });
     if (r.paid) return void await arrived(r);
     waiting(r.url);
@@ -94,12 +104,13 @@ function buy(q) {
   return box;
 }
 function usedUp(q) {
+  if (me.prices?.[q]) return h('div.note.stack', null, me.usage[q].limit ? h('p', null, h('b', null, `You've used your free ${BUY[q].free(me.usage[q].limit)} for ${me.month}.`), ` You get more on ${me.resets}, or you can continue now.`) : null, buy(q));
   const what = q === 'ranks' ? 'rank check' : tool(q).name;
-  return h('div.note', null, h('b', null, `You've used all your ${what}${q === 'ranks' ? 's' : ' runs'} for ${me.month}`), h('p', null, `They reset on ${me.resets}. Your earlier reports still open.`), isCreator() ? [me.prices?.[q] && h('div', { style: 'margin:14px 0' }, buy(q)), h('p', { style: 'margin:10px 0' }, me.prices?.[q] ? 'Need more than one?' : 'Need more before then?'), talk(what), h('p.small', { style: 'margin-top:10px' }, `Or write to ${SUPPORT}.`)] : h('p', null, 'Ask an admin if you need more.'));
+  return h('div.note', null, h('b', null, `You've used all your ${what}${q === 'ranks' ? 's' : ' runs'} for ${me.month}`), h('p', null, `They reset on ${me.resets}. Your earlier reports still open.`), isCreator() ? [h('p', { style: 'margin:10px 0' }, 'Need more before then?'), talk(what), h('p.small', { style: 'margin-top:10px' }, `Or write to ${SUPPORT}.`)] : h('p', null, 'Ask an admin if you need more.'));
 }
 /** Form that sends its fields as JSON and opens the running report. */
-function toolForm(path, button, fields, shape) {
-  const quota = path === 'matcher/ranks' ? 'ranks' : path === 'report' ? location.hash.slice(1) : path.split('/')[0];
+function toolForm(path, button, fields, shape, q) {
+  const quota = path === 'matcher/ranks' ? 'ranks' : q || (path === 'report' ? location.hash.slice(1) : path === 'audience/channel' && me.prices?.audience_channel ? 'audience_channel' : path.split('/')[0]);
   if (left(quota) === 0) return usedUp(quota);
   const b = h('button.btn.go', { type: 'submit' }, button);
   return h('form.stack', { onsubmit: async e => {
@@ -215,7 +226,7 @@ function launchPad() {
     const told = lifting && side === 'team' && isCreator() && !me.user.viewing; clearTimeout(wait); film.pause(); to('board'); title.textContent = `Welcome on board, ${firstName()}!`;
     line.textContent = told ? 'This account isn\'t on the PING Team, so here\'s your Creator dashboard.' : 'Your control board is right here. Click your next command.'; fresh(line); lifting = null;
     if (left('diagnosis') != null) runs.replaceChildren(`Your runs reset on ${me.resets}.`, ...(isCreator() && tools().some(t => left(t.id) === 0) ? [' Need more? ', talk('PING Intel', 'talk')] : []));
-    panel.replaceChildren(h('h2', null, isCreator() ? 'Creator dashboard' : 'PING Team dashboard'), h('ol.board', null, tools().map(t => h('li', null, h('a', { href: '#' + t.id, onclick: e => leave(e, t.id) }, h('div.disc', null, svg('ic', '0 0 40 40', ICON[t.id])), h('b', null, t.short), left(t.id) != null && h('em' + (left(t.id) ? '' : '.out'), null, left(t.id) ? `${left(t.id)} left` : 'Used up'))))));
+    panel.replaceChildren(h('h2', null, isCreator() ? 'Creator dashboard' : 'PING Team dashboard'), h('ol.board', null, tools().map(t => h('li', null, h('a', { href: '#' + t.id, onclick: e => leave(e, t.id) }, h('div.disc', null, svg('ic', '0 0 40 40', ICON[t.id])), h('b', null, t.short), left(t.id) != null && h('em' + (left(t.id) || me.prices?.[t.id] ? '' : '.out'), null, left(t.id) ? `${left(t.id)} left` : me.prices?.[t.id] ? rupees(me.prices[t.id]) : 'Used up'))))));
     fresh(panel); if (calm) filmInto(orbit, `orbit-${narrow.matches ? 'tall' : 'wide'}.mp4`, `orbit-${narrow.matches ? 'tall' : 'wide'}.jpg`); else { if (orbit.readyState) orbit.currentTime = 0; fly(); }
   }
   /** The camera follows the rocket away, then the tool opens. */
@@ -301,17 +312,20 @@ function periods() {
 function reportForm(mode, { channels, ready }) {
   if (ready === false) return [h('p.note', null, 'Channel connections aren\'t set up on this server yet. An admin can see what\'s missing on the Admin page.')];
   const ok = channels.filter(c => c.status === 'connected');
-  const pitch = mode === 'pitch';
-  return [
-    h('h2', null, pitch ? (isCreator() ? 'Make my media kit' : 'Make a brand pitch') : isCreator() ? 'Check my channel' : 'Diagnose a channel'),
-    ok.length ? toolForm('report', pitch ? (isCreator() ? 'Make my media kit' : 'Make the pitch') : 'Run the diagnosis', [
+  const pitch = mode === 'pitch', white = pitch && me.prices?.pitch_white;
+  const form = (label, clean) => toolForm('report', label, [
       field('Channel', connectedPicker(channels)),
       periods(),
       h('div.two', null, field('From', h('input', { name: 'start', type: 'date', required: true, value: ago(30), max: local(new Date()) })), field('To', h('input', { name: 'end', type: 'date', required: true, value: ago(3), max: local(new Date()) }), 'YouTube data is 2 to 3 days behind.')),
       pitch && [h('div.two', null, field('Brand', h('input', { name: 'brand', maxlength: 80, placeholder: 'e.g. Tata Sampann' }), 'Leave empty for a general media kit.'), field('What does the brand sell?', h('input', { name: 'about', maxlength: 300, placeholder: 'e.g. packaged spices for home cooks' }), 'Optional, makes the fit check better')),
         h('div.two', null, field('Contact email on the last page', h('input', { name: 'contact', type: 'email', value: me.user.email })), field('Booking link', h('input', { name: 'booking', maxlength: 200 }), 'Optional')),
-        h('label.tick', null, h('input', { type: 'checkbox', name: 'revenue' }), h('span', null, 'Include estimated revenue. Usually left out of reports for brands.'))],
-    ], d => ({ ...d, mode, revenue: !!d.revenue })) : h('p', null, isCreator() ? 'Connect your channel first. You approve once, and can remove access at any time.' : 'Connect a channel first. The owner approves once, then you can run reports any time.'),
+        h('label.tick', null, h('input', { type: 'checkbox', name: 'revenue' }), h('span', null, 'Include estimated revenue. Usually left out of reports for brands.')),
+        !isCreator() && h('label.tick', null, h('input', { type: 'checkbox', name: 'white' }), h('span', null, 'White label: leave out Ping\'s name and logo'))],
+    ], d => ({ ...d, mode, revenue: !!d.revenue, white: clean || !!d.white }), clean && 'pitch_white');
+  return [
+    h('h2', null, pitch ? (isCreator() ? 'Make my media kit' : 'Make a brand pitch') : isCreator() ? 'Check my channel' : 'Diagnose a channel'),
+    ok.length ? [form(pitch ? (isCreator() ? 'Make my media kit' : 'Make the pitch') : 'Run the diagnosis', false),
+      white && [h('h2', { style: 'margin-top:26px' }, 'White-label media kit'), h('p', null, 'The same report, without Ping\'s name or logo anywhere in it.'), form('Make it without branding', true)]] : h('p', null, isCreator() ? 'Connect your channel first. You approve once, and can remove access at any time.' : 'Connect a channel first. The owner approves once, then you can run reports any time.'),
     channelManager(channels)];
 }
 

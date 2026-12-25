@@ -881,3 +881,57 @@ def test_live_keys_do_nothing_without_the_switch(server, monkeypatch):
     assert not pay.ready() and "prices" not in creator(server).get("/intel/api/me").json()
     monkeypatch.setattr(S, "PAYMENTS_LIVE", True)
     assert pay.ready() and not pay.test_mode()
+
+
+def test_price_list_and_paid_only_items(server, monkeypatch, razorpay):
+    assert S.PRICES == {"audience": 75, "audience_channel": 100, "diagnosis": 250, "pitch": 1000, "pitch_white": 1200}
+    assert set(S.PRICES) <= set(S.SOLD)
+    monkeypatch.setattr(main, "allowed_channel", lambda u, cid: {"status": "connected", "channel_title": "Ch", "channel_id": cid})
+    monkeypatch.setattr(channels, "creds", lambda row: None)
+    monkeypatch.setattr(audience, "channel", lambda *a: lambda say: ({"kind": "x"}, None, ""))
+    made = []
+    monkeypatch.setattr(channels, "make", lambda row, mode, s, e, opts: made.append(opts["white"]) or (lambda say: ({"kind": mode}, None, "")))
+    c = creator(server, 3)
+    store.set_setting("limits", {"creator": {"pitch": 1}})
+
+    def read():
+        return c.post("/intel/api/audience/channel", json={"channel_id": CID}, headers=H)
+
+    def pitch(white):
+        return c.post("/intel/api/report", json={"channel_id": CID, "mode": "pitch", "start": "2026-01-01", "end": "2026-02-01", "white": white}, headers=H)
+    assert read().status_code == 429 and pitch(True).status_code == 429        # never free, even with free videos and a free pitch left
+    for tool, go, price in (("audience_channel", read, 10000), ("pitch_white", lambda: pitch(True), 120000)):
+        c.post("/intel/api/pay", json={"tool": tool}, headers=H)
+        link = list(razorpay.values())[-1]
+        assert link["amount"] == price
+        settle(link)
+        assert c.post("/intel/api/pay/check", headers=H).json() == {"paid": [tool]}
+        assert finish(c, go())["status"] == "done" and go().status_code == 429
+    assert c.get("/intel/api/me").json()["usage"]["audience"]["used"] == 0      # free videos untouched
+    assert finish(c, pitch(False))["status"] == "done" and pitch(False).status_code == 429
+    signed_in(server)
+    assert finish(c, pitch(True))["status"] == "done" and finish(c, read())["status"] == "done"      # the team never pays
+    assert True in made and False in made
+
+
+def test_without_razorpay_creators_keep_what_they_had(server, monkeypatch):
+    monkeypatch.setattr(main, "allowed_channel", lambda u, cid: {"status": "connected", "channel_title": "Ch", "channel_id": cid})
+    monkeypatch.setattr(channels, "creds", lambda row: None)
+    monkeypatch.setattr(audience, "channel", lambda *a: lambda say: ({"kind": "x"}, None, ""))
+    c = creator(server, 1)
+    assert "audience_channel" not in c.get("/intel/api/me").json()["usage"]
+    assert finish(c, c.post("/intel/api/audience/channel", json={"channel_id": CID}, headers=H))["status"] == "done"
+    assert c.post("/intel/api/report", json={"channel_id": CID, "mode": "pitch", "start": "2026-01-01", "end": "2026-02-01", "white": True}, headers=H).status_code == 400
+
+
+def test_white_label_pdf_has_no_ping_anywhere():
+    import io
+    from datetime import date
+    from pypdf import PdfReader
+    made = {w: PdfReader(io.BytesIO(channels.build(samples.channel_data(), date(2026, 1, 1), date(2026, 2, 1), "pitch", {}, {"brand": "Tata Sampann", "contact": "me@x.com", "white": w})))
+            for w in (False, True)}
+    text = {w: "\n".join(p.extract_text() for p in r.pages) for w, r in made.items()}
+    assert "ping network" in text[False].lower() and "pingnetwork" in text[False].lower()
+    assert "ping network" not in text[True].lower() and "pingnetwork" not in text[True].lower() and "Prepared for Tata Sampann on" in text[True]
+    assert len(made[False].pages[0].images) == len(made[True].pages[0].images) + 1      # the logo is gone too
+    assert "ping" not in str(made[True].metadata).lower()

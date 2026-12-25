@@ -158,7 +158,7 @@ def dev_login():
 
 
 def limit_for(u: dict, tool: str) -> int | None:
-    return None if u["role"] == "admin" else store.limits()[u["role"]][tool]
+    return 0 if tool in S.PAID_ONLY else None if u["role"] == "admin" else store.limits()[u["role"]][tool]
 
 
 @app.get("/api/me")
@@ -173,20 +173,21 @@ def me(request: Request):
         base |= {"prices": S.PRICES, "pay_test": pay.test_mode(), "waiting": {p["tool"]: p["url"] for p in store.unpaid(u["email"], time.time() - pay.OPEN_FOR)}}
     if u["role"] == "creator":
         base["paid"] = store.paid_runs(u["email"])
+    quotas = [*S.QUOTAS, *(q for q in S.PAID_ONLY if u["role"] == "creator" and pay.sells(q))]
     return {**base, "user": {k: u[k] for k in ("email", "name", "picture", "role", "viewing")}, **store.month_words(),
-            "usage": {t: {"used": used[t], "limit": limit_for(u, t)} for t in S.QUOTAS}}
+            "usage": {t: {"used": used.get(t, 0), "limit": limit_for(u, t)} for t in quotas}}
 
 
 # ---------- extra runs ----------
 class Buy(BaseModel):
-    tool: Literal["audience", "reupload", "matcher", "pitch", "diagnosis"]
+    tool: Literal["audience", "audience_channel", "reupload", "matcher", "pitch", "pitch_white", "diagnosis"]
 
 
 @app.post("/api/pay")
 def buy(b: Buy, u=Depends(current_user)):
     if u["role"] != "creator":
         raise ToolError("Only creators buy runs. Ask an admin if you need more.")
-    if store.used(u["email"])[b.tool] < limit_for(u, b.tool) or store.paid_runs(u["email"]).get(b.tool):
+    if store.used(u["email"]).get(b.tool, 0) < limit_for(u, b.tool) or store.paid_runs(u["email"]).get(b.tool):
         raise ToolError("You still have a run left. Use that one first.")
     pay.check(u)                                       # an earlier page may have been paid in the meantime
     if store.paid_runs(u["email"]).get(b.tool):
@@ -207,6 +208,8 @@ def run(u: dict, tool: str, title: str, fn, quota: str = "") -> dict:
     try:
         return {"job": submit(u, tool, title, limit_for(u, quota), fn, quota)}
     except store.LimitReached:
+        if u["role"] == "creator" and pay.sells(quota):
+            raise HTTPException(429, f"This needs a paid run (₹{S.PRICES[quota]:,}). Open the tool's page to buy one.")
         raise HTTPException(429, f"You've used all your {'My Media Kit' if tool == 'pitch' and not staff(u) else S.QUOTAS[quota]}{'' if quota == 'ranks' else ' runs'} for this month. They reset on the 1st. "
                                  "Need more? Write to partner.support@pingnetwork.in.")
 
@@ -240,7 +243,8 @@ def audience_channel(b: ChannelNotes, u=Depends(current_user)):
     row = allowed_channel(u, b.channel_id)
     if row["status"] != "connected":
         raise ToolError("This channel isn't connected yet.")
-    return run(u, "audience", row["channel_title"], audience.channel(channels.creds(row), b.language))
+    paid = u["role"] == "creator" and pay.sells("audience_channel")
+    return run(u, "audience", row["channel_title"], audience.channel(channels.creds(row), b.language), "audience_channel" if paid else "")
 
 
 class Scan(BaseModel):
@@ -342,6 +346,7 @@ class ReportIn(BaseModel):
     contact: str = Field("", max_length=120)
     booking: str = Field("", max_length=200)
     revenue: bool = False
+    white: bool = False                                # a pitch without Ping's name or logo
 
 
 @app.post("/api/report")
@@ -349,8 +354,11 @@ def report(b: ReportIn, u=Depends(current_user)):
     row = allowed_channel(u, b.channel_id)
     if not (b.start < b.end <= date.today()) or (b.end - b.start) > timedelta(days=1100):
         raise ToolError("Pick a start date before the end date, up to three years apart.")
-    opts = b.model_dump(include={"brand", "about", "contact", "booking", "revenue"})
-    return run(u, b.mode, row["channel_title"] or b.channel_id, channels.make(row, b.mode, b.start, b.end, opts))
+    white = b.white and b.mode == "pitch"
+    if white and not staff(u) and not pay.sells("pitch_white"):
+        raise ToolError("Reports without Ping branding aren't on sale yet.")
+    opts = b.model_dump(include={"brand", "about", "contact", "booking", "revenue"}) | {"white": white}
+    return run(u, b.mode, row["channel_title"] or b.channel_id, channels.make(row, b.mode, b.start, b.end, opts), "pitch_white" if white and not staff(u) else "")
 
 
 # ---------- channels ----------
