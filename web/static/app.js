@@ -392,7 +392,7 @@ function title(d, ...buttons) {
 }
 /** A few lines to paste into WhatsApp or an email. Only what the report itself says. */
 function brief(d) {
-  const L = [], add = (t, a) => a && a.length && L.push('', `*${t}*`, ...a.slice(0, 3).map(x => '• ' + (x.text || x)));
+  const L = [], add = (t, a) => a && a.length && L.push('', `*${t}*`, ...a.slice(0, 3).map(x => '• ' + String(x.text || x).split('\n').slice(0, 2).join('. ')));
   if (d.kind === 'video') { L.push(`*${d.video.title}*`, d.report.headline, d.receipt && d.receipt.read < 20 ? `From ${num(d.receipt.read)} comments` : `Mood: ${d.report.sentiment.positive_pct}% positive, from ${num(d.receipt ? d.receipt.read : d.comments_read)} comments`); add('Do next', d.report.action_items); }
   else if (d.kind === 'diagnosis' || d.kind === 'pitch') {
     L.push(`*${d.channel.title}*, ${day(d.start)} to ${day(d.end)}`);
@@ -451,6 +451,8 @@ const quote = (ids, q, n = 1) => (ids || []).map(i => q[i]).filter(Boolean).slic
 const topics = (a, q) => a.map(x => h('div.theme', null, h('div.pc', null, x.comments ? `${num(x.comments)}` : x.share_pct + '%', x.comments && h('div.small.soft', { style: 'font-size:.7rem;font-weight:400' }, x.comments === 1 ? 'comment' : 'comments')), h('div', null, h('h3', null, x.name), h('p', null, x.summary), x.count && h('p.soft.small', null, x.count), quote(x.example_ids, q))));
 const asks = (t, a, q) => a.length ? h('section', null, h('h3', { style: 'margin-bottom:6px' }, t), h('ul.bul', null, a.map(x => h('li', null, x.text, h('span.soft.small', null, said(x)), quote(x.example_ids, q, x.show || 1))))) : null;
 
+/** A counted suggestion: title, how to do it, and its count in small print. */
+const tip = t => { const [a, ...b] = t.split('\n'); return b.length ? h('div', null, h('b', null, a), b.map((x, i) => i === b.length - 1 ? h('div.small.soft', null, x) : h('div', null, x))) : t; };
 const said = x => x.count ? ` (${x.count})` : ` (about ${x.mentions})`;
 const engineNote = e => e?.limits?.length ? h('div.note', null, h('b', null, 'Before you rely on this report'), h('ul.bul', null, e.limits.map(x => h('li', null, x)))) : null;
 const RENDER = {
@@ -466,7 +468,7 @@ const RENDER = {
     const r = d.report;
     return [h('p.lead', null, r.headline),
       h('div.cols', null, h('div.stack', null, r.summary.split('\n').map(x => h('p', null, x))), h('div.stack', null, h('h3', null, `Mood in ${num(d.receipt ? d.receipt.read - d.receipt.no_mood : d.comments_read)} comments`), d.receipt && (d.receipt.read < 20 || !(r.sentiment.positive_pct + r.sentiment.neutral_pct + r.sentiment.negative_pct)) ? h('p.soft', null, 'Too few clear comments to give percentages.') : mood(r.sentiment), h('p', null, r.sentiment.mood))),
-      h('div.cols', null, block('Do next', bullets(r.action_items, 'num')), block('Video ideas from viewers', bullets(r.video_ideas))),
+      h('div.cols', null, block('Do next', bullets(r.action_items.map(tip), 'num')), block('Video ideas from viewers', bullets(r.video_ideas.map(tip)))),
       block('What they talk about', topics(r.themes, q)),
       block('In their words', h('div.cols', null, asks('Questions', r.questions, q), asks('Requests', r.requests, q), asks('Complaints', r.complaints, q), asks('Praise', r.praise, q)))];
   },

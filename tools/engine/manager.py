@@ -231,11 +231,18 @@ def inspect(r: dict, pdf: bytes | None, sheet: dict) -> list[str]:
             text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
             if not text.strip():
                 raise ValueError("empty")
-            if any(x not in re.sub(r"\s+", "", text) for x in _printed(kind, r)):
+            flat = "".join(_body(p.extract_text()) for p in PdfReader(io.BytesIO(pdf)).pages)
+            if any(x not in flat for x in _printed(kind, r)):
                 out.append("the PDF does not say the same as the page")
         except Exception:
             out.append("the PDF could not be read")
     return out
+
+
+def _body(page: str) -> str:
+    """A PDF page without spaces and without its running head and foot, so a sentence that goes on overleaf stays one sentence."""
+    page = re.sub(r"(?m)^\s*Audience Voice report\s+·.*$|^\s*Ping Audience Voice\s+·.*?Page\s+\d+\s+of\s+\d+\s*$", "", page)
+    return re.sub(r"\s+", "", page)
 
 
 def _printed(kind: str, r: dict) -> list[str]:

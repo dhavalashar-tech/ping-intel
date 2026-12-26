@@ -242,7 +242,7 @@ def test_missed_points_are_looked_for():
         return d, who
     rep, _, m = make(some(1000, 600), lazy, sec=sees)
     x = rep["requests"][0]
-    assert m["audit"]["missed"] == 299 and x["mentions"] == 301 and x["count"].startswith("at least 301") and any("at least" in t for t in m["say"])
+    assert m["audit"]["missed"] == 299 and x["mentions"] == 301 and x["count"].startswith("301+ comments") and any("\"+\"" in t for t in m["say"])
     rep, _, m = make(some(1000, 600), lazy, sec=sees, fix=reads)                        # a stronger AI reads what was missed, and the count is whole again
     assert rep["requests"][0]["mentions"] == 600 and rep["requests"][0]["count"].startswith("600 comments") and m["audit"]["mended"] == 299 and rep["video_ideas"]
 
@@ -302,6 +302,51 @@ def test_whatever_the_writer_says_only_fixed_sentences_come_out():
         assert len(rep["video_ideas"]) == 2
 
 
+def scribe(how="Fry one batch slowly and say what changed.", summary=("They enjoy the kitchen.", "Start with the batter.")):
+    def f(p):
+        d = picks(p)
+        return d if "actions" not in d else {**d, "actions": [{**a, "how": how} for a in d["actions"]], "summary": list(summary)}
+    return f
+
+
+def critic(lets_pass=(), refuses=()):
+    """A second reader for written lines too."""
+    def f(p):
+        d, who = agrees(p)
+        shown = {x["id"]: x for x in (json.loads(y) for y in p.splitlines() if y.startswith('{"id"'))}
+        for v in d["verdicts"]:
+            t = shown[v["id"]].get("text")
+            if t and (t in C.FALSE_LINES and t not in lets_pass or t in refuses):
+                v.update(ok=False, wrong=["choice"])
+        return d, who
+    return f
+
+
+def test_written_lines_come_out_only_when_a_tested_reader_approves():
+    cs = some(60, 25)
+    rep, _, m = make(cs, wr=scribe(), sec=critic())
+    assert rep["summary"].startswith("They enjoy the kitchen. Start with the batter.\n") and all("\nFry one batch slowly and say what changed.\n" in x for x in rep["video_ideas"])
+    s = json.dumps(rep)
+    assert not any(x in s for x in C.FALSE_LINES)
+    rep = make(cs, wr=scribe(), sec=critic(refuses=("Start with the batter.",)))[0]
+    assert rep["summary"].startswith("They enjoy the kitchen.\n") and "Start with" not in rep["summary"]
+    for sec in (agrees, critic(lets_pass=C.FALSE_LINES[:2])):                             # a reader who lets false lines pass approves nothing
+        rep = make(cs, wr=scribe(), sec=sec)[0]
+        assert "Fry one" not in json.dumps(rep) and "They enjoy" not in rep["summary"] and len(rep["video_ideas"]) == 2
+
+
+@pytest.mark.parametrize("t", ["Your views will double.", "35 people love it.", "Nineteen of twenty viewers ask.", "Everyone wants batter.", "इससे व्यूज़ दोगुने होंगे", "x" * 300, "१२ लोग यही चाहते हैं"])
+def test_code_refuses_written_lines_even_when_the_reader_approves(t):
+    assert t not in json.dumps(make(some(60, 25), wr=scribe(t, (t,)), sec=critic())[0], ensure_ascii=False)
+
+
+def test_a_written_line_can_not_be_slipped_in_later():
+    r = finished(some(60, 25), wr=scribe(), sec=critic())
+    assert manager._video(r) == []
+    r["report"]["summary"] = r["report"]["summary"].replace("They enjoy the kitchen.", "They all adore you.")
+    assert "something in the report is not what the counts say" in manager._video(r)
+
+
 def test_every_language_has_every_sentence():
     import string
 
@@ -317,7 +362,8 @@ def test_every_language_has_every_sentence():
 
 def test_each_action_shows_its_own_count():
     rep = make(some(60, 25))[0]
-    assert any("Batter" in x and x.endswith("[25 comments from 25 commenters]") for x in rep["video_ideas"]) and any("Kitchen" in x and x.endswith("[35 comments from 35 commenters]") for x in rep["video_ideas"])
+    a, b = rep["video_ideas"]                                                           # the bigger one first, each with its own count
+    assert "kitchen" in a and "\n35 comments from 35 commenters. Compare" in a and "batter" in b and "\n25 comments from 25 commenters. Compare" in b
     assert not hasattr(C, "_signal")                                                     # no line rests on two counts any more
 
 
@@ -370,7 +416,7 @@ def real_agrees(p):
 def test_a_real_kind_of_report_leads_with_the_need():
     cs = [Comment(id=f"r{n}", author="", text=t, likes=0, reply_count=0, published_at="", author_id=f"a{n}") for n, (t, _, _) in enumerate(REAL)]
     rep, _, m = make(cs, real_reads, sec=real_agrees)
-    assert rep["headline"] == "What viewers need most: Maida replacement (5 comments from 5 commenters)"          # questions and requests for the same thing are one need
+    assert rep["headline"] == "Your viewers' biggest need: Maida replacement (5 comments from 5 commenters)"          # questions and requests for the same thing are one need
     assert "It didn't work when they tried it (4 comments from 4 commenters)" in rep["summary"] and "Music (3 comments" in rep["summary"]
     first = rep["complaints"][0]
     assert first["mentions"] == 4 and first["show"] == 3 and len(first["example_ids"]) == 3                        # four different topics, one problem
@@ -378,7 +424,8 @@ def test_a_real_kind_of_report_leads_with_the_need():
     assert "praise\"" not in s.replace('"praise"', "") and "music complaints" not in s and "audio" not in s and not any("flour" in x["text"].lower() for x in rep["requests"])
     ideas = rep["video_ideas"] + rep["action_items"]
     assert not any("Do this again" in x for x in ideas)
-    assert any("Maida replacement" in x and "Early sign" not in x for x in ideas) and any("what usually goes wrong" in x and "[Early sign: 4 comments" in x for x in ideas) and any("Music" in x and "Early sign" in x for x in ideas)
+    assert "maida replacement" in ideas[0] and "Early sign" not in ideas[0]                                       # the biggest need comes first
+    assert any("tried it and failed" in x and "Early sign: 4 comments" in x for x in ideas) and any("Fix music" in x and "Early sign" in x for x in ideas)
 
 
 @pytest.mark.parametrize("n", [5, 12, 19, 20, 21, 47, 48, 49, 60, 97, 150, 400])
@@ -388,7 +435,7 @@ def test_mistakes_are_hidden_in_reports_of_every_size(n):
 
 
 def test_topic_names_are_things_not_feelings():
-    for a, b in (("recipe praise", "recipe"), ("Audio complaints", "audio"), ("request captions", "captions"), ("praise", "video"), ("problem", "video"), ("maida replacement", "maida replacement")):
+    for a, b in (("recipe praise", "recipe"), ("praise for recipe", "recipe"), ("love for sweets", "sweets"), ("Audio complaints", "audio"), ("request captions", "captions"), ("praise", "video"), ("problem", "video"), ("maida replacement", "maida replacement")):
         assert C._subject(a) == b
 
 
@@ -664,7 +711,22 @@ def test_audience_video_counted(server, monkeypatch):  # noqa: F811
     from pypdf import PdfReader
     import io
     text = re.sub(r"\s+", " ", " ".join(p.extract_text() for p in PdfReader(io.BytesIO(c.get(f"/intel/api/jobs/{j['id']}/pdf").content)).pages))
-    assert "25 comments from 25 commenters" in text and "Step" not in text and "Show step by step in a video: Batter" in text and "Before you rely on this report" in text and "~" not in text
+    assert "25 comments from 25 commenters" in text and "Show batter step by step in a video" in text and "Before you rely on this report" in text and "~" not in text
+
+
+def test_a_true_pdf_is_never_held_back_wherever_the_pages_break():
+    """Reports of many lengths: long quotes push the tips and notes over every possible page break."""
+    from yt_feedback import pdf_report
+    how = "Fry one batch slowly in oil that is not too hot, then show the inside of two pieces side by side and say what the dough felt like in each of them before you cut it."
+    for n in range(0, 40, 2):
+        cs = some(60, 25, other="Nice kitchen, lovely video " + "and such calm cooking " * (n // 4), text="Please show how to make the batter " + "for dosa and idli " * (n % 7))
+        rep, look, m = make(cs, wr=scribe(how), sec=critic())
+        rep = audience.analyze.CountedReport.model_validate({**rep, "counted": m["receipt"]["read"], "notes": m["say"] + ["A note that is rather long. " * (n % 9)] + [m["note"]]})
+        pdf = pdf_report.render_pdf({"title": "Dosa " * (1 + n % 5)}, rep, look)
+        r = {**finished(cs, wr=scribe(how), sec=critic()), "report": rep.model_dump()}
+        assert not [x for x in manager.inspect(r, pdf, {"checks": 1}) if "PDF" in x], n
+        r["report"]["requests"][0]["count"] = "999 comments"
+        assert any("PDF" in x for x in manager.inspect(r, pdf, {"checks": 1}))
 
 
 def test_gemini_first_then_claude(monkeypatch):

@@ -211,6 +211,20 @@ def _items_section(pdf: _PDF, title: str, items: list[Item], lookup: dict[str, C
         pdf.ln(1)
 
 
+def _advice(pdf: _PDF, text: str):
+    """A counted suggestion has a title, how to do it, and its count in small print. An estimated one is a single paragraph."""
+    title, *rest = text.split("\n")
+    left = pdf.l_margin
+    pdf.set_left_margin(left + 7)
+    pdf.set_x(left + 7)
+    pdf.para(title, 10, bold=bool(rest), h=5.4)
+    for n, x in enumerate(rest, 1):
+        last = n == len(rest)
+        pdf.para(x, 8.2 if last else 9.8, MUTED if last else INK, h=4.4 if last else 5)
+    pdf.set_left_margin(left)
+    pdf.set_x(left)
+
+
 def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], usage: dict | None = None) -> bytes:
     title = clean(video.get("title", "")) or "YouTube video"
     counted = getattr(report, "counted", 0)
@@ -364,22 +378,26 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
 
     # ---- next steps ----
     if report.video_ideas or not counted:
+        if counted and pdf.get_y() > pdf.h - 66:
+            pdf.add_page()                                  # a heading never stands alone at the foot of a page
         pdf.h2("Next video ideas")
     for i, idea in enumerate(report.video_ideas, 1):
-        if pdf.get_y() > pdf.h - 30:
+        if pdf.get_y() > pdf.h - (48 if counted else 30):
             pdf.add_page()
         pdf.set_font("body", "B", 10)
         pdf.set_text_color(*ACCENT)
         y = pdf.get_y()
         pdf.cell(7, 5.4, f"{i}.")
         pdf.set_xy(pdf.l_margin + 7, y)
-        pdf.para(idea, 10, h=5.4)
+        _advice(pdf, idea)
         pdf.ln(0.5)
 
     if report.action_items or not counted:
+        if counted and pdf.get_y() > pdf.h - 66:
+            pdf.add_page()                                  # a heading never stands alone at the foot of a page
         pdf.h2("Action plan")
     for a in report.action_items:
-        if pdf.get_y() > pdf.h - 25:
+        if pdf.get_y() > pdf.h - (48 if counted else 25):
             pdf.add_page()
         y = pdf.get_y()
         pdf.set_draw_color(*MUTED)
@@ -387,7 +405,7 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
         pdf.rect(pdf.l_margin + 0.2, y + 1.1, 3.2, 3.2)
         pdf.set_line_width(0.2)
         pdf.set_xy(pdf.l_margin + 7, y)
-        pdf.para(a, 10, h=5.4)
+        _advice(pdf, a)
         pdf.ln(1)
 
     if counted and report.notes:
