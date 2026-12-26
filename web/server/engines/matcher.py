@@ -101,7 +101,7 @@ def analyse(ours_url: str, target_url: str, niche: str, region: str, runs: int):
         out["kind"] = "analysis"
         done = [r["stats"] for r in out["recs"].values() if r.get("stats")]
         if done:
-            out["checked"] = check.note("two videos", {k: sum(x[k] for x in done) for k in ("corrected", "removed")})
+            out["checked"] = check.note("two videos", {**{k: sum(x[k] for x in done) for k in ("corrected", "removed")}, "reviewed": all(x.get("reviewed", True) for x in done)})
         return out, None, ""
     return run
 

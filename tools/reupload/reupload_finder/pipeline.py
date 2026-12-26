@@ -19,6 +19,8 @@ from .transcripts import BLOCKED, ERROR, NONE, OK, SKIPPED, Transcript, fetch_tr
 from .youtube import Video, YouTubeClient, extract_video_id
 
 WEIGHTS = {"transcript": 0.5, "thumbnail": 0.3, "metadata": 0.2}
+STRONG, POSSIBLE = 70, 45
+MIN_WORDS = 30  # "strong" needs at least this word-overlap score, measured by code. A starting limit, not calibrated yet
 STEPS = [
     "Reading your video details",
     "Getting your transcript and planning searches",
@@ -69,6 +71,7 @@ class Match:
     days_vs_first: int | None = None  # vs the owner's first publish anywhere
     ai_likelihood: int | None = None  # Claude's overall copy likelihood; stands in when no transcript
     transcript_status: str = ""  # ok / none / blocked / error / skipped
+    unproven: bool = False  # would have scored "strong", but code didn't find the same words in both videos
     transcript_via: str = ""  # "youtube" captions or "gemini" (Gemini watched the video)
 
     @property
@@ -125,12 +128,23 @@ def _day(iso: str) -> date | None:
 
 
 def band(score: int) -> str:
-    return "strong" if score >= 70 else "possible" if score >= 45 else "weak"
+    return "strong" if score >= STRONG else "possible" if score >= POSSIBLE else "weak"
 
 
 def combine(m: Match, opts: ScanOptions) -> int:
+    """The match score. AI can lift a video to "possible" for a person to look at (a dubbed copy, a missing transcript),
+    but only words that code itself found in both videos can make it "strong"."""
+    score = _score(m, opts, ai=True)
+    proven = opts.use_transcript and (m.transcript or 0) >= MIN_WORDS and _score(m, opts, ai=False) >= STRONG
+    m.unproven = score >= STRONG and not proven
+    return STRONG - 1 if m.unproven else score
+
+
+def _score(m: Match, opts: ScanOptions, ai: bool) -> int:
     t = None
-    if opts.use_transcript:
+    if opts.use_transcript and not ai:
+        t = m.transcript
+    elif opts.use_transcript:
         vals = [v for v in (m.transcript, m.transcript_ai) if v is not None and v >= 0]
         t = max(vals) if vals else None
         if t is None and m.ai_likelihood is not None:

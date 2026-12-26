@@ -55,7 +55,9 @@ def test_full_scan():
     full = by["copyfull001"]
     assert full.band == "strong" and full.copy_type == "full_reupload" and full.thumbnail >= 80
     assert full.days_vs_youtube == -2 and full.days_vs_first == 2, "uploaded before YouTube upload is kept, not filtered"
-    assert by["hindidub001"].band == "strong" and by["hindidub001"].transcript_ai == 84, "dub caught via AI"
+    dub = by["hindidub001"]
+    assert dub.transcript_ai == 84 and dub.band == "possible" and dub.unproven, "dub caught via AI, left for a person to confirm"
+    assert not full.unproven
     assert by["shortclip01"].band == "strong" and by["shortclip01"].overlaps
     assert by["sametopic01"].combined <= 40 and by["sametopic01"].band == "weak"
     assert by["copyfull001"].video["subscribers"] == 412000
@@ -92,7 +94,7 @@ def test_blocked_server_falls_back_to_ai():
     assert len(calls) == 2 and t["owner"] == "ok" and t["ok"] == 0 and t["blocked"] >= 2, (calls, t)
     full = by["copyfull001"]
     assert full.transcript is None and full.transcript_status == "blocked" and full.transcript_ai is None
-    assert full.ai_likelihood == 82 and full.band == "strong", full.combined  # not buried as "weak"
+    assert full.ai_likelihood == 82 and full.band == "possible" and full.unproven, full.combined  # not buried, but not proven
     assert by["sametopic01"].band == "weak"
 
 

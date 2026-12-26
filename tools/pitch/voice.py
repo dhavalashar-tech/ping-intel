@@ -86,15 +86,23 @@ def fetch_comments(creds, channel_id, video_ids, titles=None, per_video=100, all
     return out, problems
 
 
-def _build_prompt(channel_title, comments):
-    lines, size = [], 0
+def _pick(comments):
+    """The comments that fit in one reading, most-liked first -> (their lines for the AI, the comments themselves).
+    Everything the report says about "these comments" is counted on them, not on all that were collected."""
+    lines, used, size = [], [], 0
     for i, c in enumerate(sorted(comments, key=lambda c: -c["likes"])):
         line = (f'[{i}] likes={c["likes"]} owner_replied={"yes" if c["owner_replied"] else "no"} '
                 f'video="{c["video_title"][:60]}" :: {c["text"]}')
         if size + len(line) > MAX_PROMPT_CHARS:
             break
         lines.append(line)
+        used.append(c)
         size += len(line)
+    return lines, used
+
+
+def _build_prompt(channel_title, comments):
+    lines, _ = _pick(comments)
     schema = {
         "summary": "2-3 sentence overview of what the audience talks about and how they feel",
         "languages": "main comment languages, e.g. 'Mostly Hindi, some English'",
@@ -199,7 +207,7 @@ def ask_json(prompt, api_key, model=None, max_tokens=4000):
 def check(data, comments, src, api_key, model=None):
     """Compare what was written with the comments it came from. Likes and "not answered" are read from the comment itself."""
     from tools.pitch import verify
-    order = sorted(comments, key=lambda c: -c["likes"])
+    order = _pick(comments)[1]
     real = []
     for u in data["unanswered_highlights"]:
         i = u.pop("id", None)
@@ -227,11 +235,13 @@ def analyse(comments, channel_title, api_key, model=None):
         raise ValueError("No viewer comments found on this channel's videos.")
     data = _parse(ask_json(_build_prompt(channel_title, comments), api_key, model))
     data["checked"] = check(data, comments, _build_prompt(channel_title, comments).split("COMMENTS:\n", 1)[1], api_key, model)
+    read = _pick(comments)[1]
     data["stats"] = {
-        "comments_read": len(comments),
-        "videos": len({c["video"] for c in comments}),
-        "unanswered": sum(1 for c in comments if not c["owner_replied"]),
-        "reply_rate": round(100 * sum(1 for c in comments if c["owner_replied"]) / len(comments)),
+        "comments_read": len(read),
+        "comments_collected": len(comments),
+        "videos": len({c["video"] for c in read}),
+        "unanswered": sum(1 for c in read if not c["owner_replied"]),
+        "reply_rate": round(100 * sum(1 for c in read if c["owner_replied"]) / len(read)),
     }
     return data
 

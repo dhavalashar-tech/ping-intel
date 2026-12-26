@@ -485,11 +485,12 @@ const RENDER = {
       return h('article.match', null, h('div.shot.stack', null, h('img', { src: safe(v.thumbnail), alt: '', loading: 'lazy' }), h('div', null, h('span.score', null, m.combined + '%'), h('div.small.soft', null, 'match score'))),
         h('div.stack', { style: 'gap:9px' }, h('h3', null, v.title), h('p.small.soft', null, `${v.channel}, ${num(v.views)} views, uploaded ${day(v.published_at)}`), h('div.row', { style: 'gap:8px' }, h('span.tag.' + ({ strong: 'bad', possible: 'mid' }[m.band] || 'x'), null, { strong: 'Strong match', possible: 'Possible match', weak: 'Weak match' }[m.band]), m.copy_type && h('span.tag', null, TYPE[m.copy_type])),
           m.explanation && h('p', null, m.explanation),
+          m.unproven && h('p.note.small', null, 'It looks very close, but our check did not find enough of the same words in both videos. Watch it before you decide.'),
           h('p.small.soft', null, [said >= 0 && `Words ${said}%`, m.thumbnail != null && `Thumbnail ${m.thumbnail}%`, m.metadata != null && `Details ${m.metadata}%`].filter(Boolean).join(', ')),
           m.overlaps.length && o.duration_s ? h('div', null, h('div.lane', { role: 'img', 'aria-label': 'Copied part of your video' }, m.overlaps.map(x => h('i', { style: `left:${100 * x.orig_start / o.duration_s}%;width:${100 * (x.orig_end - x.orig_start) / o.duration_s}%` }))), h('div.small', null, `Copied from your video: ${m.overlaps.map(x => `${clock(x.orig_start)} to ${clock(x.orig_end)}`).join(', ')}`)) : null, w));
     };
     redraw();
-    return [h('p.lead', null, d.matches.length ? `${d.matches.filter(m => m.band === 'strong').length} strong matches in ${st.candidates_found} videos checked` : `No likely copies in the ${st.candidates_found} videos checked`),
+    return [h('p.lead', null, d.matches.length ? `${d.matches.filter(m => m.band === 'strong').length} strong and ${d.matches.filter(m => m.band === 'possible').length} possible matches in ${st.candidates_found} videos checked` : `No likely copies in the ${st.candidates_found} videos checked`),
       h('p.soft', null, `Original: ${o.channel}, on YouTube ${day(o.published_at)}. First published on ${d.first_platform}${d.first_date ? ', ' + day(d.first_date) : ''}. A score is a signal, not proof: reactions, fair use and licensed reposts are possible.`),
       h('div', null, d.matches.map(card)), d.matches.length ? foot : null, job.id && d.matches.length ? h('div', null, told('reupload'), h('a', { href: file(job.id, 'csv') }, 'Download all matches (CSV)')) : null];
   },

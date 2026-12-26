@@ -68,13 +68,23 @@ def _ads(r):
     return "" if s < .1 else f' (of these, {int(r["ad_views"])} came from paid ads, {int(r["views"] - r["ad_views"])} did not)'
 
 
-def _prompt(channel_title, df, comments):
-    by_vid = {}
+PER_VIDEO = 30          # comments of each upload that the AI reads, most-liked first
+
+
+def _pick(df, comments):
+    """{video: the comments the AI reads}, only for the uploads in df."""
+    by_vid = {v: [] for v in df["video"]}
     for c in sorted(comments, key=lambda c: -c["likes"]):
-        by_vid.setdefault(c["video"], []).append(c)
+        if len(by_vid.get(c["video"], [0] * PER_VIDEO)) < PER_VIDEO:
+            by_vid[c["video"]].append(c)
+    return by_vid
+
+
+def _prompt(channel_title, df, comments):
+    by_vid = _pick(df, comments)
     blocks = []
     for _, r in df.iterrows():
-        cs = by_vid.get(r["video"], [])[:30]
+        cs = by_vid[r["video"]]
         lines = "\n".join(f'  - likes={c["likes"]} owner_replied={"yes" if c["owner_replied"] else "no"} :: {c["text"]}'
                           for c in cs) or "  (no comments)"
         status = " | PROCESSING (uploaded in the last 3 days; numbers incomplete)" if r.get("processing") else ""
@@ -117,6 +127,6 @@ def decode(creds, channel_id, channel_title, df, api_key, model=None, youtube_ap
     data.setdefault("videos", [])
     data.setdefault("takeaways", [])
     data.setdefault("brand_takeaways", [])
-    data["comments_read"] = len(comments)
+    data["comments_read"] = sum(map(len, _pick(df, comments).values()))
     return data
 

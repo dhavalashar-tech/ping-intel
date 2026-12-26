@@ -401,18 +401,24 @@ def _clear(data: dict) -> None:
 
 def settle(ls: list[dict], find, src: str, key: str = "", model=None) -> dict:
     """Check the lines, have the bad ones corrected, check again, and empty what still fails (set to None).
-    find(ls) -> ({line number: [(sentence or None for all of it, why)]}, facts compared)."""
+    find(ls) -> ({line number: [(sentence or None for all of it, why)]}, facts compared).
+    A reviewer's objection stays open until its line is rewritten: a line nobody corrected is taken out. "reviewed" is
+    False when the second reading didn't happen, so the report never claims it did."""
     text = lambda i: str(ls[i]["box"][ls[i]["key"]] or "")  # noqa: E731
     before = [text(i) for i in range(len(ls))]
     bad, seen = find(ls)
+    reviewed, objections = False, {}
     if key and ls:
         try:
             got = voice.ask_json(REVIEW.format(data=src, lines="\n".join(f"{i}. {t}" for i, t in enumerate(before))), key, model)
             for p in got.get("problems", []):
                 if isinstance(p.get("id"), int) and 0 <= p["id"] < len(ls):
-                    bad.setdefault(p["id"], []).append((None, str(p.get("why", ""))[:300]))
+                    objections.setdefault(p["id"], []).append((None, str(p.get("why", ""))[:300]))
+            reviewed = True
         except Exception as e:
             log.warning("Report review skipped: %r", e)
+        for i, p in objections.items():
+            bad.setdefault(i, []).extend(p)
         for _ in range(2):
             if not bad:
                 break
@@ -425,6 +431,9 @@ def settle(ls: list[dict], find, src: str, key: str = "", model=None) -> dict:
                 if x.get("id") in bad:
                     ls[x["id"]]["box"][ls[x["id"]]["key"]] = str(x.get("text") or "").strip()
             bad = find(ls)[0]
+            for i, p in objections.items():
+                if text(i) == before[i]:
+                    bad.setdefault(i, []).extend(p)
     for i, p in bad.items():
         drop = {s for s, _ in p}
         log.info("Removed from report: %s", [w for _, w in p])
@@ -433,14 +442,14 @@ def settle(ls: list[dict], find, src: str, key: str = "", model=None) -> dict:
     changed = sum(1 for i in range(len(ls)) if text(i) and text(i) != before[i])
     for i in gone:
         ls[i]["box"][ls[i]["key"]] = None
-    return {"facts": seen, "corrected": changed, "removed": len(gone)}
+    return {"facts": seen, "corrected": changed, "removed": len(gone), "reviewed": reviewed}
 
 
 def check(data: dict, start, end, key: str = "", model=None) -> dict:
     """The channel report: checked against YouTube Analytics. Changes data in place."""
     f, ls = Facts(data, start, end), lines(data)
     if not ls:
-        return {"facts": 0, "corrected": 0, "removed": 0}
+        return {"facts": 0, "corrected": 0, "removed": 0, "reviewed": True}
     r = settle(ls, lambda x: _problems(x, f), _source(data, start, end) if key else "", key, model)
     _clear(data)
     return r

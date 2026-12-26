@@ -1043,3 +1043,55 @@ def test_white_label_pdf_has_no_ping_anywhere():
     assert "ping network" not in text[True].lower() and "pingnetwork" not in text[True].lower() and "Prepared for Tata Sampann on" in text[True]
     assert len(made[False].pages[0].images) == len(made[True].pages[0].images) + 1      # the logo is gone too
     assert "ping" not in str(made[True].metadata).lower()
+
+
+# ---------- engine repairs: say only what was really read, checked and measured ----------
+def test_report_counts_only_comments_the_ai_read(monkeypatch):
+    import pandas as pd
+    from tools.pitch import recent, voice
+    cs = [{"likes": i, "owner_replied": i < 100, "video_title": "A video", "text": "x" * 250, "video": str(i % 10), "reply_count": 0} for i in range(1000)]
+    seen = {}
+
+    def ask(prompt, *a, **k):
+        seen["n"] = prompt.split("COMMENTS:\n", 1)[1].count("\n") + 1
+        return {"sentiment": {"positive": 100}}
+    monkeypatch.setattr(voice, "ask_json", ask)
+    st = voice.analyse(cs, "c", "")["stats"]
+    assert st["comments_read"] == seen["n"] < 300 and st["comments_collected"] == 1000
+    assert st["reply_rate"] == 0                                    # only the least-liked were answered, and those weren't read
+    df = pd.DataFrame([{"video": "0"}, {"video": "1"}])
+    assert sum(map(len, recent._pick(df, cs).values())) == 60       # 30 for each of the two uploads, none from other videos
+
+
+def test_reviewer_objection_cannot_be_ignored(monkeypatch):
+    from tools.pitch import verify, voice
+
+    def run(fixes, down=False):
+        box = {"a": "Viewers left because the intro was dull.", "b": "Views rose."}
+
+        def ask(prompt, *a, **k):
+            if down:
+                raise RuntimeError("busy")
+            return {"problems": [{"id": 0, "why": "the data shows no cause"}]} if "last checker" in prompt else {"fixes": fixes}
+        monkeypatch.setattr(voice, "ask_json", ask)
+        return box, verify.settle([{"box": box, "key": k, "kind": "say"} for k in "ab"], lambda ls: ({}, 0), "src", "key")
+    box, r = run([])
+    assert box == {"a": None, "b": "Views rose."} and r["removed"] == 1 and r["reviewed"]
+    box, r = run([{"id": 0, "text": "Viewers left in the intro."}])
+    assert box["a"] == "Viewers left in the intro." and r["corrected"] == 1 and r["removed"] == 0
+    box, r = run([], down=True)
+    assert box["a"] and r["reviewed"] is False
+    from web.server.engines import check
+    assert "second reading" in check.note("comments", r) and "second reading" not in check.note("comments", {**r, "reviewed": True})
+
+
+def test_strong_copy_needs_words_measured_by_code():
+    from reupload_finder import pipeline as P
+
+    def band(**k):
+        m = P.Match(video={"id": "x"}, found_via=["title"], **k)
+        m.combined = P.combine(m, P.ScanOptions())
+        return P.band(m.combined), m.unproven
+    assert band(metadata=75, thumbnail=55, ai_likelihood=85) == ("possible", True)                  # nothing to compare
+    assert band(metadata=60, thumbnail=30, transcript=5, transcript_ai=90) == ("possible", True)    # only the AI sees it
+    assert band(metadata=60, thumbnail=30, transcript=90, transcript_ai=90) == ("strong", False)

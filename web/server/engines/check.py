@@ -17,7 +17,8 @@ NOTE = ("Before this report was released, its text was compared with the {what} 
 
 def note(what: str, r: dict) -> str:
     n = r["corrected"] + r["removed"]
-    return NOTE.format(what=what, extra=f", and {n} {'line was' if n == 1 else 'lines were'} corrected or taken out" if n else "")
+    second = "" if r.get("reviewed", True) else "The second reading by AI didn't work this time, so only the numbers were checked. "
+    return second + NOTE.format(what=what, extra=f", and {n} {'line was' if n == 1 else 'lines were'} corrected or taken out" if n else "")
 
 
 def safely(fn):

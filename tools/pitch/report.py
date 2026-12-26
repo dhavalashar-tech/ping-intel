@@ -1756,10 +1756,14 @@ def ads_note(data):
             + "Views that YouTube added later because an ad made a video better known can't be separated. ")
 
 
+NOT_REVIEWED = "The second reading by AI didn't work this time, so only the numbers and titles were checked. "
+
+
 def checked_note(data):
     n = (data.get("checks") or {}).get("facts")
+    second = "" if (data.get("checks") or {}).get("reviewed", True) else NOT_REVIEWED
     return ads_note(data) + (f"Before this report was released, {n:,} numbers and video titles in the written advice were compared with YouTube's data. "
-            "The advice itself is written by AI, so use your judgement before a big change." if n else "")
+            f"{second}The advice itself is written by AI, so use your judgement before a big change." if n else "")
 
 
 def _checked(pdf, data):
