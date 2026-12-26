@@ -148,6 +148,8 @@ class _PDF(FPDF):
         self.multi_cell(0, h, clean(text), new_x="LMARGIN", new_y="NEXT", align="L")
 
     def quote(self, text: str, likes: int | None = None):
+        if self.get_y() > self.h - 32:
+            self.add_page()                                  # the line beside a quote can't cross a page
         t = _short(text, 260)
         if not t:
             return
@@ -185,7 +187,7 @@ def _stat(pdf: _PDF, x: float, y: float, w: float, value: str, label: str):
     pdf.cell(w - 8, 5, label.upper())
 
 
-def _items_section(pdf: _PDF, title: str, items: list[Item], lookup: dict[str, Comment], empty: str):
+def _items_section(pdf: _PDF, title: str, items: list[Item], lookup: dict[str, Comment], empty: str, counted: int = 0):
     pdf.h2(title)
     if not items:
         pdf.para(empty, 9.5, MUTED)
@@ -199,7 +201,7 @@ def _items_section(pdf: _PDF, title: str, items: list[Item], lookup: dict[str, C
         pdf.cell(7, 5.2, f"{i}.")
         pdf.set_text_color(*INK)
         pdf.set_font("body", "", 10)
-        mentions = f"  (~{it.mentions} mention{'s' if it.mentions != 1 else ''})"
+        mentions = f"  ({it.count})" if counted else f"  (~{it.mentions} mention{'s' if it.mentions != 1 else ''})"
         pdf.set_xy(pdf.l_margin + 7, y)
         pdf.multi_cell(pdf.cw - 7, 5.2, clean(it.text) + mentions, new_x="LMARGIN", new_y="NEXT", align="L")
         pdf.set_x(pdf.l_margin + 7)
@@ -209,6 +211,7 @@ def _items_section(pdf: _PDF, title: str, items: list[Item], lookup: dict[str, C
 
 def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], usage: dict | None = None) -> bytes:
     title = clean(video.get("title", "")) or "YouTube video"
+    counted = getattr(report, "counted", 0)
     pdf = _PDF(title)
     pdf.set_title(f"Audience Voice report: {title}")
     pdf.set_author("Ping Audience Voice")
@@ -257,19 +260,22 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
     tot = max(s.positive_pct + s.neutral_pct + s.negative_pct, 1)
     p = round(100 * s.positive_pct / tot)
     n = round(100 * s.neutral_pct / tot)
-    g = max(0, 100 - p - n)
+    g = max(0, 100 - p - n) if s.positive_pct + s.neutral_pct + s.negative_pct else 0
     gap = 4
     w = (pdf.cw - 3 * gap) / 4
     y = pdf.get_y()
     stats = [
-        (f"{len(lookup):,}", "comments read"),
-        (f"{p}%", "positive"),
+        (f"{counted or len(lookup):,}", "comments counted" if counted else "comments read"),
+        (f"{p}%", "positive") if p + n + g and (not counted or counted >= 20) else ("Too few", "to give a mood"),
         (str(len(report.questions)), "open questions"),
         (str(len(report.requests)), "requests"),
     ]
     for i, (v, l) in enumerate(stats):
         _stat(pdf, pdf.l_margin + i * (w + gap), y, w, v, l)
     pdf.set_y(y + 25)
+    if not counted:
+        pdf.para("Estimated report: one AI read all comments at once and estimated the shares. Nothing here was counted.", 9, NEG)
+        pdf.ln(2)
 
     # ---- headline + summary ----
     y0 = pdf.get_y()
@@ -285,7 +291,8 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
     pdf.set_text_color(*INK)
     pdf.multi_cell(pdf.cw - 10, 6, clean(report.headline), new_x="LMARGIN", new_y="NEXT", align="L")
     pdf.set_y(y1 + 4)
-    pdf.para(report.summary, 10)
+    for x in report.summary.split("\n"):
+        pdf.para(x, 10)
 
     # ---- sentiment ----
     pdf.h2("Overall mood")
@@ -318,11 +325,12 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
         y = pdf.get_y()
         pdf.set_font("body", "B", 10.5)
         pdf.set_text_color(*INK)
-        pdf.cell(pdf.cw - 45, 6, _short(t.name, 60))
+        side = 90 if counted else 45
+        pdf.cell(pdf.cw - side, 6, _short(t.name, 40 if counted else 60))
         col = SENT_COLOR.get(t.sentiment, NEU)
         pdf.set_font("body", "", 8)
         pdf.set_text_color(*col)
-        pdf.cell(45, 6, f"{t.sentiment}  ·  ~{t.share_pct}% of comments", align="R", new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(side, 6, f"{t.sentiment}  ·  {t.count}" if counted else f"{t.sentiment}  ·  ~{t.share_pct}% of comments", align="R", new_x="LMARGIN", new_y="NEXT")
         share = min(max(t.share_pct, 0), 100) / 100
         pdf.set_fill_color(*LINE)
         pdf.rect(pdf.l_margin, pdf.get_y() + 0.5, pdf.cw, 1.8, style="F")
@@ -334,13 +342,13 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
         pdf.ln(2)
 
     # ---- lists ----
-    _items_section(pdf, "Questions viewers are asking", report.questions, lookup, "No recurring questions.")
-    _items_section(pdf, "What viewers are requesting", report.requests, lookup, "No clear requests.")
-    _items_section(pdf, "Complaints and criticism", report.complaints, lookup, "No notable complaints.")
-    _items_section(pdf, "What viewers loved", report.praise, lookup, "No standout praise.")
+    _items_section(pdf, "Questions viewers are asking", report.questions, lookup, "No recurring questions.", counted)
+    _items_section(pdf, "What viewers are requesting", report.requests, lookup, "No clear requests.", counted)
+    _items_section(pdf, "Complaints and criticism", report.complaints, lookup, "No notable complaints.", counted)
+    _items_section(pdf, "What viewers loved", report.praise, lookup, "No standout praise.", counted)
 
     # ---- most-liked comments (real data, not AI) ----
-    top = sorted((c for c in lookup.values() if not c.is_reply), key=lambda c: c.likes, reverse=True)[:5]
+    top = sorted((c for c in lookup.values() if not c.is_reply and not c.is_owner), key=lambda c: c.likes, reverse=True)[:5]
     if top:
         pdf.h2("Most-liked comments")
         for c in top:
@@ -349,7 +357,8 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
             pdf.quote(c.text, c.likes)
 
     # ---- next steps ----
-    pdf.h2("Next video ideas")
+    if report.video_ideas or not counted:
+        pdf.h2("Next video ideas")
     for i, idea in enumerate(report.video_ideas, 1):
         if pdf.get_y() > pdf.h - 30:
             pdf.add_page()
@@ -361,7 +370,8 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
         pdf.para(idea, 10, h=5.4)
         pdf.ln(0.5)
 
-    pdf.h2("Action plan")
+    if report.action_items or not counted:
+        pdf.h2("Action plan")
     for a in report.action_items:
         if pdf.get_y() > pdf.h - 25:
             pdf.add_page()
@@ -373,6 +383,13 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
         pdf.set_xy(pdf.l_margin + 7, y)
         pdf.para(a, 10, h=5.4)
         pdf.ln(1)
+
+    if counted and report.notes:
+        pdf.h2("Before you rely on this report")
+        for x in report.notes:
+            if pdf.get_y() > pdf.h - 25:
+                pdf.add_page()
+            pdf.para("•  " + x, 9, MUTED)
 
     # ---- contact box ----
     if pdf.get_y() > pdf.h - 60:
@@ -412,8 +429,8 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
     of_all = f" of the video's {total:,}" if total > len(lookup) else ""
     note = (
         f"How this report was made: {len(lookup):,}{of_all} public comments were read with the YouTube Data API and "
-        "analysed by Ping's AI. Percentages and mention counts are AI estimates; quotes and like counts "
-        "are taken directly from YouTube."
+        "analysed by Ping's AI. " + ("AI labelled each comment and code made the counts; " if counted else "Percentages and mention counts are AI estimates; ")
+        + "quotes and like counts are taken directly from YouTube."
     )
     pdf.para(note, 8, MUTED, h=4.2)
 

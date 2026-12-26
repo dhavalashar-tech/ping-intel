@@ -230,11 +230,25 @@ def check(data, comments, src, api_key, model=None):
     return r
 
 
+def count(data, read, seed):
+    """The mood and the share of every theme, counted over the comments that were read. Raises when that fails: no estimate takes its place."""
+    from tools.engine import comments as engine
+    data["themes"] = [t for t in data["themes"] if isinstance(t, dict) and t.get("theme")]
+    t = engine.tally({f"c{i}": c["text"] for i, c in enumerate(read)}, {f"t{n}": f"{x['theme']}: {x.get('summary', '')}" for n, x in enumerate(data["themes"], 1)}, str(seed))
+    data["sentiment"] = {k[:-4]: v for k, v in t["mood"].items()}
+    for n, x in enumerate(data["themes"], 1):
+        x["share_pct"] = t["shares"][f"t{n}"]
+    data["themes"].sort(key=lambda x: -x["share_pct"])
+    return {k: v for k, v in t.items() if k not in ("moods", "shares", "mood")}
+
+
 def analyse(comments, channel_title, api_key, model=None):
     if not comments:
         raise ValueError("No viewer comments found on this channel's videos.")
     data = _parse(ask_json(_build_prompt(channel_title, comments), api_key, model))
-    data["checked"] = check(data, comments, _build_prompt(channel_title, comments).split("COMMENTS:\n", 1)[1], api_key, model)
+    data["tally"] = count(data, _pick(comments)[1], channel_title) if api_key else None
+    counted = json.dumps({"COUNTED BY CODE": {"mood %": data["sentiment"], "themes %": {t["theme"]: t.get("share_pct") for t in data["themes"]}}}, ensure_ascii=False)
+    data["checked"] = check(data, comments, counted + "\n" + _build_prompt(channel_title, comments).split("COMMENTS:\n", 1)[1], api_key, model)
     read = _pick(comments)[1]
     data["stats"] = {
         "comments_read": len(read),

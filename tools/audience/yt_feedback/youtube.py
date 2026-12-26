@@ -24,6 +24,8 @@ class Comment:
     published_at: str
     is_reply: bool = False
     video_id: str = ""  # set in channel mode, so each comment knows which video it came from
+    author_id: str = ""  # the commenter's channel, only used to count people once; never shown or sent to AI
+    is_owner: bool = False  # written by the channel itself
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -80,6 +82,11 @@ def fetch_video_info(video_id: str, api_key: str, session: requests.Session | No
     }
 
 
+def _who(sn: dict, owner: str) -> dict:
+    a = (sn.get("authorChannelId") or {}).get("value", "")
+    return {"author_id": a, "is_owner": bool(a) and a == (owner or sn.get("channelId", ""))}
+
+
 MAX_THREADS = 100          # long reply threads opened one by one; each costs 1 unit of the daily quota
 
 
@@ -90,15 +97,20 @@ def fetch_comments(
     order: str = "relevance",
     include_replies: bool = True,
     session: requests.Session | None = None,
+    info: dict | None = None,
 ) -> list[Comment]:
     """Fetch top-level comments (plus the replies the API returns inline).
 
-    Each page costs 1 unit of the 10,000/day default quota and returns up to 100 threads.
+    Each page costs 1 unit of the 10,000/day default quota and returns up to 100 threads. A comment that YouTube lists
+    on two pages is kept once. info["complete"] tells whether every page was
+    read to the end, info["threads_left"] how many long reply threads were over the limit and only partly read.
     """
     session = session or requests.Session()
     out: list[Comment] = []
     long_threads: list[str] = []          # YouTube hands over only the first few replies of a thread with the page
     page_token = None
+    have: set[str] = set()
+    whole = False
     while len(out) < max_comments:
         params = {
             "part": "snippet,replies" if include_replies else "snippet",
@@ -114,6 +126,10 @@ def fetch_comments(
         for item in data.get("items", []):
             top = item["snippet"]["topLevelComment"]
             ts = top["snippet"]
+            owner = item["snippet"].get("channelId", "")
+            if top["id"] in have:
+                continue
+            have.add(top["id"])
             out.append(Comment(
                 id=top["id"],
                 author=ts.get("authorDisplayName", ""),
@@ -121,6 +137,7 @@ def fetch_comments(
                 likes=int(ts.get("likeCount", 0)),
                 reply_count=int(item["snippet"].get("totalReplyCount", 0)),
                 published_at=ts.get("publishedAt", ""),
+                **_who(ts, owner),
             ))
             if include_replies:
                 inline = (item.get("replies") or {}).get("comments", [])
@@ -128,6 +145,9 @@ def fetch_comments(
                     long_threads.append(top["id"])
                 for r in inline:
                     rs = r["snippet"]
+                    if r["id"] in have:
+                        continue
+                    have.add(r["id"])
                     out.append(Comment(
                         id=r["id"],
                         author=rs.get("authorDisplayName", ""),
@@ -136,13 +156,14 @@ def fetch_comments(
                         reply_count=0,
                         published_at=rs.get("publishedAt", ""),
                         is_reply=True,
+                        **_who(rs, owner),
                     ))
             if len(out) >= max_comments:
                 break
         page_token = data.get("nextPageToken")
         if not page_token:
+            whole = True
             break
-    have = {c.id for c in out}
     for parent in long_threads[:MAX_THREADS]:
         page_token = None
         while len(out) < max_comments:
@@ -153,9 +174,12 @@ def fetch_comments(
                 if r["id"] not in have:
                     have.add(r["id"])
                     out.append(Comment(id=r["id"], author=rs.get("authorDisplayName", ""), text=rs.get("textOriginal") or rs.get("textDisplay", ""),
-                                       likes=int(rs.get("likeCount", 0)), reply_count=0, published_at=rs.get("publishedAt", ""), is_reply=True))
+                                       likes=int(rs.get("likeCount", 0)), reply_count=0, published_at=rs.get("publishedAt", ""), is_reply=True, **_who(rs, "")))
             page_token = data.get("nextPageToken")
             if not page_token:
                 break
+        whole = whole and not page_token
+    if info is not None:
+        info.update(complete=whole, threads_left=max(0, len(long_threads) - MAX_THREADS))
     return out[:max_comments]
 

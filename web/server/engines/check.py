@@ -5,7 +5,7 @@ import json
 import logging
 import re
 
-from tools.engine import manager
+from tools.engine import claims, manager
 from tools.pitch import verify
 
 from .. import settings as S
@@ -18,7 +18,7 @@ NOTE = ("Before this report was released, its text was compared with the {what} 
 
 def note(what: str, r: dict) -> str:
     n = r["corrected"] + r["removed"]
-    second = "" if r.get("reviewed", True) else "The second reading by AI didn't work this time, so only the numbers were checked. "
+    second = "" if r.get("reviewed", True) else "The second reading by AI didn't work this time, so the lines nobody could check were left out. "
     return second + NOTE.format(what=what, extra=f", and {n} {'line was' if n == 1 else 'lines were'} corrected or taken out" if n else "")
 
 
@@ -26,7 +26,7 @@ def safely(fn):
     """AI text that couldn't be checked is never released."""
     try:
         return fn()
-    except ToolError:
+    except (ToolError, manager.SendBack):
         raise
     except Exception:
         logging.getLogger("ping_intel").exception("Report check failed")
@@ -123,7 +123,9 @@ def channel_notes(p: dict, channel: dict, videos: list, analytics: dict, lookup:
             keep = [x for x in keep if re.fullmatch(r"v\d+", x["video"]) and 1 <= int(x["video"][1:]) <= len(videos)]
         lost += len(p[k]) - len(keep)
         p[k] = keep
-    ls = _slots(p, "headline", "summary", "audience_snapshot", "interests.summary", "video_moods.note", "brand_mentions.summary", "brand_fit.why", "sponsor_pitch", "what_works", "next_steps") + _slots(p["sentiment"], "mood")
+    for x in p["brand_mentions"]:                                         # how often: counted, by the brand's own name
+        x["mentions"] = max(len(x["example_ids"]), sum(claims.has(c.text, x["brand"]) for c in lookup.values()))
+    ls = _slots(p, "headline", "summary", "audience_snapshot", "interests.summary", "video_moods.note", "brand_mentions.summary", "brand_fit.why", "sponsor_pitch", "what_works", "next_steps") + _slots(p["sentiment"], "mood") + _slots(p["brand_safety"], "notes")
     own = [v for k, v in p["sentiment"].items() if k != "mood"] + [x["share_pct"] for x in p["interests"]] + [x["mentions"] for x in p["brand_mentions"]] + [len(lookup), len(videos)]
     src = json.dumps({"channel": channel, "videos": [{"ref": f"v{i}", **v} for i, v in enumerate(videos, 1)], "analytics": analytics, "counts_in_this_report": own}, ensure_ascii=False, default=str) + "\nCOMMENTS\n" + _comments(lookup)
     r = _settle(ls, verify.Said(src, own, json.dumps(analytics, default=str)).find, src + "\nQUOTED COMMENTS\n" + _with_ids(ls, "example_ids"))
@@ -171,6 +173,7 @@ def match(rec: dict, prompt: str, ours: dict, ours_tx: str, others: list[str]) -
 def copies(d: dict) -> None:
     """Reupload Finder: the scores are measured by code. Take out an AI explanation that doesn't fit what was measured."""
     seen = lost = 0
+    from tools.engine.manager import measured
     for m in d.get("matches", []):
         why, v = [], m["video"]
         if not m.get("explanation"):
@@ -182,13 +185,9 @@ def copies(d: dict) -> None:
             why.append("the lengths are too different for a full copy")
         if kind in ("full_reupload", "clip") and read and m["transcript"] < 15 and (m.get("thumbnail") or 0) < 60 and (m.get("transcript_ai") or 0) < 40:
             why.append("neither the words nor the thumbnail match")
-        said = verify.Said(json.dumps([d["original"], {k: x for k, x in m.items() if k != "explanation"}], ensure_ascii=False, default=str), [a, b, a / 60, b / 60])
-        for o in m.get("overlaps", []):
-            said.clocks |= {int(x) for k, x in o.items() if k.endswith(("start", "end"))}
-        if said.find([{"box": m, "key": "explanation"}])[0]:
-            why.append("it gives a number that wasn't measured")
         if why:
             lost += 1
             logging.getLogger("ping_intel").info("Reupload verdict removed: %s", why)
-            m["copy_type"], m["explanation"] = "unclear", "The AI's description didn't fit the measurements, so it was taken out. Watch the video and decide."
+            m["copy_type"] = "unclear"
+        m["explanation"] = measured(m)                        # AI's own sentence is never shown: only what was measured
     manager.record(seen, seen, lost)

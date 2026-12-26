@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -22,6 +23,32 @@ from web.server.engines import audience, channels, matcher, reupload  # noqa: E4
 from tools.engine import manager  # noqa: E402
 
 H = {"x-ping-intel": "1"}
+
+
+def approve(prompt, **no):
+    """A second reader for the report check: a verdict for every line. It catches what verify hides to test it, and refuses lines holding a word in `no`."""
+    from tools.pitch import verify
+    out = []
+    for x in prompt.rsplit("LINES:\n", 1)[1].strip().splitlines():
+        m = re.match(r"(\d+)\. (.*)", x)
+        if m:
+            why = "nothing in the data says so" if m[2] in verify.PLANTS else next((w for k, w in no.items() if k in m[2]), "")
+            out.append({"id": int(m[1]), "ok": False, "kind": "cause", "why": why} if why else {"id": int(m[1]), "ok": True})
+    return {"lines": out}
+
+
+def writes(answer):
+    """Claude for a whole report: the checker's part, corrections, or `answer`."""
+    return lambda p, *a, **k: json.dumps(approve(p) if "last checker" in p else {"fixes": []} if "failed a check" in p else answer)
+
+
+@pytest.fixture()
+def counts(monkeypatch):
+    """The AIs that sort comments and check the sorting."""
+    from tools.engine import ai
+    rows = lambda p, at: [json.loads(x) for x in p.split(at, 1)[1].splitlines() if x.startswith('{"id"')]  # noqa: E731
+    monkeypatch.setattr(ai, "claude", lambda p, *a, **k: {"comments": [{"id": r["id"], "mood": "positive", "themes": []} for r in rows(p, "per line):")]})
+    monkeypatch.setattr(ai, "second", lambda p, *a: ({"verdicts": [{"id": r["id"], "ok": r["mood"] == "positive" and "point 1" not in r, **({} if r["mood"] == "positive" and "point 1" not in r else {"wrong": ["mood"]})} for r in rows(p, "missing")]}, "Gemini"))
 CID = "UC" + "a" * 22
 U = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 U2 = "https://youtu.be/aaaaaaaaaaa"
@@ -158,6 +185,8 @@ def test_audience_video(server, monkeypatch):
     monkeypatch.setattr(audience.youtube, "fetch_video_info", lambda *a: d["video"])
     monkeypatch.setattr(audience.youtube, "fetch_comments", lambda *a, **k: cs)
     monkeypatch.setattr(audience.analyze, "analyze_comments", lambda *a, **k: (rep, {f"c{i}": x for i, x in enumerate(cs, 1)}, {"model": "m", "input_tokens": 1, "output_tokens": 1}))
+    monkeypatch.setattr(channels.voice, "call_claude", writes({}))
+    monkeypatch.setenv("AUDIENCE_NOTES", "estimate")                             # the earlier way still works
     c = signed_in(server)
     assert c.post("/intel/api/audience/video", json={"url": "https://example.com"}, headers=H).status_code == 400
     j = finish(c, c.post("/intel/api/audience/video", json={"url": U}, headers=H))
@@ -191,6 +220,7 @@ def test_matcher_and_experiment(server, monkeypatch):
     monkeypatch.setattr(matcher.comments, "fetch", lambda *a: [{"text": "how do you get it smoky?", "likes": 3}])
     monkeypatch.setattr(matcher.feed, "observe", lambda *a, **k: {"runs_ok": 1, "errors": [], "videos": [{"video_id": "bbbbbbbbbbb", "title": "n", "channel": "N", "best_position": 1, "seen": 1}]})
     monkeypatch.setattr(matcher.ai, "recommend", lambda *a, **k: {"titles": [{"title": "Like Tandoor", "why": "x"}], "priority": ["a"]})
+    monkeypatch.setattr(channels.voice, "call_claude", writes({}))
     c = signed_in(server)
     assert c.post("/intel/api/matcher/analyse", json={"ours": U, "target": U}, headers=H).status_code == 400
     j = finish(c, c.post("/intel/api/matcher/analyse", json={"ours": U, "target": U2}, headers=H))
@@ -244,7 +274,7 @@ def test_wrong_channel_is_refused_and_revoked(server, monkeypatch):
     assert r.status_code == 400 and revoked == ["rt"]
 
 
-def test_connect_then_pitch_and_diagnosis(server, monkeypatch):
+def test_connect_then_pitch_and_diagnosis(server, monkeypatch, counts):
     token, r, _ = connect(monkeypatch, signed_in(server))
     assert r.headers["location"].endswith("#connected"), r.text
     assert server.get(f"/intel/api/invite/{token}").status_code == 404                         # single use
@@ -272,7 +302,7 @@ def test_connect_then_pitch_and_diagnosis(server, monkeypatch):
     monkeypatch.setattr(channels.reach, "fetch", lambda *a: (pd.DataFrame([{"video": "v", "title": "t", "impressions": 1000, "ctr": 5.0}]), "ok"))
     cm = [{"video": "smplrec0000", "video_title": "t", "text": "nice", "likes": 2, "owner_replied": False, "author": "x"}]
     monkeypatch.setattr(channels.voice, "fetch_comments", lambda *a, **k: (cm, {}))
-    monkeypatch.setattr(channels.voice, "call_claude", lambda *a, **k: json.dumps(AI))
+    monkeypatch.setattr(channels.voice, "call_claude", writes(AI))
     ran, real = [], channels.verify.check
     monkeypatch.setattr(channels.verify, "check", lambda *a, **k: ran.append(1) or real(*a, **k))
     c = signed_in(server)
@@ -768,7 +798,7 @@ def test_checker_asks_for_a_correction_and_checks_it_again(monkeypatch):
     def ask(prompt, *a, **k):
         asked.append(prompt)
         if "last checker" in prompt:
-            return {"problems": [{"id": 0, "why": "the data has nothing about Sunday"}, {"id": 77, "why": "x"}]}
+            return approve(prompt, Sunday="the data has nothing about Sunday")
         if len(asked) == 2:
             assert "9,999,111 is not in the data" in prompt and "nothing about Sunday" in prompt
             return {"fixes": [{"id": 0, "text": "Post one video a week."}, {"id": 1, "text": f"The channel had {right} views."}, {"id": 2, "text": "The channel had 7,777,111 views."}]}
@@ -857,13 +887,13 @@ def test_channel_notes_drop_invented_brands(monkeypatch):
     channel_analyze.ChannelProfile.model_validate(out)
 
 
-def test_comment_part_of_a_diagnosis_uses_real_likes(monkeypatch):
+def test_comment_part_of_a_diagnosis_uses_real_likes(monkeypatch, counts):
     v = channels.voice
     cs = [{"video": "a", "video_title": "Dal", "text": "How long does it keep?", "likes": 12, "reply_count": 0, "owner_replied": False, "date": ""},
           {"video": "a", "video_title": "Dal", "text": "Where is the pan from?", "likes": 30, "reply_count": 1, "owner_replied": True, "date": ""}]
     ai = {**AI, "summary": "People ask about storage. It has 48,000 fans.", "questions": ["How long does it keep?", "Why do 9,500 people love it?"],
           "unanswered_highlights": [{"id": 1, "comment": "How long does it keep?", "why": "common"}, {"id": 0, "comment": "Where is the pan from?", "why": "x"}, {"id": 9, "comment": "Invented", "why": "x"}]}
-    monkeypatch.setattr(v, "call_claude", lambda p, *a, **k: '{"problems": [], "fixes": []}' if "last checker" in p or "failed a check" in p else json.dumps(ai))
+    monkeypatch.setattr(v, "call_claude", writes(ai))
     d = v.analyse(cs, "Demo", "k")
     assert d["summary"] == "People ask about storage." and d["questions"] == ["How long does it keep?"]
     assert d["unanswered_highlights"] == [{"comment": "How long does it keep?", "why": "common", "likes": 12}]      # answered and invented ones are out
@@ -888,9 +918,10 @@ def test_reupload_verdicts_must_fit_the_measurements():
     check.copies(d)
     assert json.dumps(d) == good
     d["matches"][0]["video"]["duration_s"] = 40                                   # a "full copy" of a 12 minute video
-    d["matches"][1]["explanation"] = "It copies 87,654 frames."
+    d["matches"][1]["explanation"] = "They stole this and will lose their channel."
     check.copies(d)
-    assert [m["copy_type"] for m in d["matches"][:2]] == ["unclear", "unclear"] and d["matches"][0]["combined"] == json.loads(good)["matches"][0]["combined"]
+    assert "stole" not in json.dumps(d) and "Likeness:" in d["matches"][1]["explanation"]      # AI's own sentence is never shown
+    assert d["matches"][0]["copy_type"] == "unclear" and d["matches"][0]["combined"] == json.loads(good)["matches"][0]["combined"]
 
 
 def test_a_broken_check_holds_the_report_back():
@@ -1079,7 +1110,9 @@ def test_reviewer_objection_cannot_be_ignored(monkeypatch):
         def ask(prompt, *a, **k):
             if down:
                 raise RuntimeError("busy")
-            return {"problems": [{"id": 0, "why": "the data shows no cause"}]} if "last checker" in prompt else {"fixes": fixes}
+            if "last checker" in prompt:
+                return approve(prompt, dull="the data shows no cause")
+            return {"fixes": [{**f, "id": f["id"]} for f in fixes]}
         monkeypatch.setattr(voice, "ask_json", ask)
         return box, verify.settle([{"box": box, "key": k, "kind": "say"} for k in "ab"], lambda ls: ({}, 0), "src", "key")
     box, r = run([])
@@ -1087,7 +1120,7 @@ def test_reviewer_objection_cannot_be_ignored(monkeypatch):
     box, r = run([{"id": 0, "text": "Viewers left in the intro."}])
     assert box["a"] == "Viewers left in the intro." and r["corrected"] == 1 and r["removed"] == 0
     box, r = run([], down=True)
-    assert box["a"] and r["reviewed"] is False
+    assert box == {"a": None, "b": None} and r["reviewed"] is False                 # nobody read it a second time: it isn't shown
     from web.server.engines import check
     assert "second reading" in check.note("comments", r) and "second reading" not in check.note("comments", {**r, "reviewed": True})
 
@@ -1106,7 +1139,8 @@ def test_strong_copy_needs_words_measured_by_code():
 
 # ---------- the Engine: the manager every report must pass ----------
 def sample(name):
-    return json.loads((S.WEB / "static/samples" / f"{name}.json").read_text())
+    r = json.loads((S.WEB / "static/samples" / f"{name}.json").read_text())
+    return {**r, "method": "estimate"} if name == "audience" else r
 
 
 CLEAN = {"checks": 1, "lines": 20, "facts": 50, "corrected": 0, "removed": 0, "reviewed": True}
@@ -1116,6 +1150,10 @@ def test_engine_passes_good_reports_and_stops_bad_ones():
     good = {n: sample(n) for n in ("audience", "diagnosis", "pitch", "reupload", "matcher")}
     for n, r in good.items():
         assert manager.inspect(r, None, CLEAN) == [], n
+        ok = {**CLEAN, "approved": set(manager.written(manager.kind_of(r), r))}
+        assert manager.inspect(r, None, ok) == [], n
+        if ok["approved"]:                                                         # one line that nobody approved is enough
+            assert "a line in it was never checked" in manager.inspect(r, None, {**ok, "approved": set(list(ok["approved"])[1:])}), n
         assert "its text was never checked" in manager.inspect(r, None, {**CLEAN, "checks": 0}), n
     assert manager.inspect({"kind": "x"}, None, CLEAN) and manager.inspect({"kind": "video"}, None, CLEAN) == ["parts of it were missing"]
     assert "the PDF could not be read" in manager.inspect(good["pitch"], b"not a pdf", CLEAN)
@@ -1145,7 +1183,7 @@ def test_engine_sends_back_once_then_holds():
             if isinstance(o, Exception):
                 raise o
             r = sample("audience")
-            manager.record(*o)
+            manager.record(*o, approved=manager.written("video", r))
             return r, None, "f"
         return make
     say = lambda *a: None  # noqa: E731
@@ -1154,7 +1192,7 @@ def test_engine_sends_back_once_then_holds():
     r, _, _ = manager.publish("audience", tool(manager.SendBack("Numbers changed."), (10, 30, 0, 0)), say, log.append)
     assert r["engine"]["attempts"] == 2                                            # redone, and fine the second time
     r, _, _ = manager.publish("audience", tool((10, 30, 0, 8), (10, 30, 0, 8)), say, log.append)
-    assert len(tries) == 2 and any("taken out" in x for x in r["engine"]["limits"])  # still thin: published, but it says so
+    assert len(tries) == 2 and any("taken out" in x for x in r["engine"]["limits"]) and "approved" not in r["engine"]  # still thin: published, but it says so
     with pytest.raises(manager.SendBack, match="Numbers changed"):
         manager.publish("audience", tool(*[manager.SendBack("Numbers changed.")] * 2), say, log.append)
     assert log[-1]["status"] == "held" and len(tries) == 2
@@ -1165,8 +1203,9 @@ def test_engine_sends_back_once_then_holds():
 
 def test_engine_says_when_there_are_too_few_comments():
     r = {**sample("audience"), "comments_read": 7}
-    assert "Only 7 comments" in manager.limits(r, CLEAN)[0]
-    assert manager.limits({**r, "comments_read": 400}, CLEAN) == []
+    assert "Only 7 comments" in manager.limits(r, CLEAN)[1]
+    (only,) = manager.limits({**r, "comments_read": 400}, CLEAN)
+    assert "estimated report" in only                                              # the earlier way always says what it is
 
 
 def test_held_report_costs_nothing_and_admin_sees_why(server, monkeypatch):
@@ -1186,11 +1225,11 @@ def test_held_report_costs_nothing_and_admin_sees_why(server, monkeypatch):
 def test_engine_catches_unread_comments():
     r = {**sample("audience"), "comments_read": 898, "coverage": {"total": 2000, "asked": 2000, "read": 898}}
     assert manager.inspect(r, None, CLEAN) == []
-    assert "898 of 2,000 comments were read (45%). YouTube did not give the rest" in manager.limits(r, CLEAN)[0]
+    assert "898 of 2,000 comments were read (45%). YouTube did not hand over the rest and doesn't say why" in manager.limits(r, CLEAN)[1]
     r["coverage"]["asked"] = 898
-    assert "set to read up to 898" in manager.limits(r, CLEAN)[0]
+    assert "set to read up to 898" in manager.limits(r, CLEAN)[1]
     assert manager.inspect({**r, "comments_read": 2000}, None, CLEAN) == ["the number of comments read was not reported correctly"]
-    assert manager.limits({**r, "comments_read": 1950, "coverage": {"total": 2000, "asked": 2000, "read": 1950}}, CLEAN) == []
+    assert manager.limits({**r, "comments_read": 1950, "coverage": {"total": 2000, "asked": 2000, "read": 1950}}, CLEAN)[1:] == []
     d = {"kind": "diagnosis", "voices": {"Shorts": {"stats": {"comments_read": 300, "comments_collected": 1000}}}}
     assert "Shorts: 300 of the 1,000" in manager.limits(d, CLEAN)[0]
 

@@ -93,6 +93,35 @@ def transcribe(video_id: str, api_key: str | None = None, max_seconds: int | Non
                       quota=bool(last.quota), busy=True)
 
 
+def post(body: dict, key: str, model: str, usage: dict | None = None, session: requests.Session | None = None, timeout: int = 600) -> str:
+    """One call to Gemini. Returns the text of its answer."""
+    resp = (session or requests).post(API.format(model=model), json=body,
+                                      headers={"x-goog-api-key": key}, timeout=timeout)
+    if resp.status_code != 200:
+        try:
+            msg = resp.json()["error"]["message"]
+        except Exception:
+            msg = resp.text[:300]
+        daily = "per day" in msg.lower() or "PerDay" in msg
+        quota = resp.status_code == 429 and daily or ("quota" in msg.lower() and daily)
+        busy = resp.status_code in (500, 502, 503, 504) or (resp.status_code == 429 and not daily)
+        if resp.status_code in (401, 403) and "API key" in msg:
+            msg = "The Gemini key was not accepted. Check GEMINI_API_KEY in Secrets."
+        raise GeminiError(f"Gemini error {resp.status_code}: {msg}", quota=quota, busy=busy)
+    data = resp.json()
+    if usage is not None:
+        um = data.get("usageMetadata", {})
+        usage["input_tokens"] = usage.get("input_tokens", 0) + int(um.get("promptTokenCount", 0))
+        usage["output_tokens"] = usage.get("output_tokens", 0) + int(um.get("candidatesTokenCount", 0)) + int(um.get("thoughtsTokenCount", 0))
+    try:
+        parts = data["candidates"][0]["content"]["parts"]
+        text = "".join(p.get("text", "") for p in parts)
+    except (KeyError, IndexError):
+        reason = (data.get("promptFeedback") or {}).get("blockReason") or "no answer"
+        raise GeminiError(f"Gemini gave no answer ({reason}).")
+    return text
+
+
 def _transcribe_once(video_id: str, api_key: str | None, max_seconds: int | None,
                      session: requests.Session | None, model: str, usage: dict | None) -> Transcript:
     key = api_key or os.environ.get("GEMINI_API_KEY", "")
@@ -109,31 +138,9 @@ def _transcribe_once(video_id: str, api_key: str | None, max_seconds: int | None
         "generationConfig": {"responseMimeType": "application/json", "mediaResolution": "MEDIA_RESOLUTION_LOW",
                              "maxOutputTokens": 65536, "temperature": 0},
     }
-    resp = (session or requests).post(API.format(model=model), json=body,
-                                      headers={"x-goog-api-key": key}, timeout=600)
-    if resp.status_code != 200:
-        try:
-            msg = resp.json()["error"]["message"]
-        except Exception:
-            msg = resp.text[:300]
-        daily = "per day" in msg.lower() or "PerDay" in msg
-        quota = resp.status_code == 429 and daily or ("quota" in msg.lower() and daily)
-        busy = resp.status_code in (500, 502, 503, 504) or (resp.status_code == 429 and not daily)
-        if resp.status_code in (401, 403) and "API key" in msg:
-            msg = "The Gemini key was not accepted. Check GEMINI_API_KEY in Secrets."
-        raise GeminiError(f"Gemini error {resp.status_code}: {msg}", quota=quota, busy=busy)
-    data = resp.json()
+    text = post(body, key, model, usage, session)
     if usage is not None:
-        um = data.get("usageMetadata", {})
-        usage["input_tokens"] = usage.get("input_tokens", 0) + int(um.get("promptTokenCount", 0))
-        usage["output_tokens"] = usage.get("output_tokens", 0) + int(um.get("candidatesTokenCount", 0))
         usage["videos"] = usage.get("videos", 0) + 1
-    try:
-        parts = data["candidates"][0]["content"]["parts"]
-        text = "".join(p.get("text", "") for p in parts)
-    except (KeyError, IndexError):
-        reason = (data.get("promptFeedback") or {}).get("blockReason") or "no answer"
-        raise GeminiError(f"Gemini returned no transcript ({reason}).")
     out = _parse(text)
     raw = [s for s in out.get("segments", []) if str(s.get("text", "")).strip()]
     starts = []

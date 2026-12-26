@@ -393,7 +393,7 @@ function title(d, ...buttons) {
 /** A few lines to paste into WhatsApp or an email. Only what the report itself says. */
 function brief(d) {
   const L = [], add = (t, a) => a && a.length && L.push('', `*${t}*`, ...a.slice(0, 3).map(x => '• ' + (x.text || x)));
-  if (d.kind === 'video') { L.push(`*${d.video.title}*`, d.report.headline, `Mood: ${d.report.sentiment.positive_pct}% positive, from ${num(d.comments_read)} comments`); add('Do next', d.report.action_items); }
+  if (d.kind === 'video') { L.push(`*${d.video.title}*`, d.report.headline, d.receipt && d.receipt.read < 20 ? `From ${num(d.receipt.read)} comments` : `Mood: ${d.report.sentiment.positive_pct}% positive, from ${num(d.receipt ? d.receipt.read : d.comments_read)} comments`); add('Do next', d.report.action_items); }
   else if (d.kind === 'diagnosis' || d.kind === 'pitch') {
     L.push(`*${d.channel.title}*, ${day(d.start)} to ${day(d.end)}`);
     if (d.brandfit) L.push(`${d.brand}: ${d.brandfit.verdict}. ${d.brandfit.headline}`);
@@ -448,9 +448,10 @@ function mood(s) {
   return h('div', null, h('div.mood', { role: 'img', 'aria-label': p.map(x => `${x[2]} ${x[0]}%`).join(', ') }, p.map(([n, c]) => h('i', { style: `flex:${n} 0 0;background:${c}` }, n >= 7 ? n + '%' : ''))), h('div.ends', null, p.map(x => h('span', null, x[2]))));
 }
 const quote = (ids, q) => { const c = (ids || []).map(i => q[i]).find(Boolean); return c && h('blockquote', null, c.text, h('div.small.soft', null, `${num(c.likes)} likes`)); };
-const topics = (a, q) => a.map(x => h('div.theme', null, h('div.pc', null, x.share_pct + '%'), h('div', null, h('h3', null, x.name), h('p', null, x.summary), quote(x.example_ids, q))));
-const asks = (t, a, q) => a.length ? h('section', null, h('h3', { style: 'margin-bottom:6px' }, t), h('ul.bul', null, a.map(x => h('li', null, x.text, h('span.soft.small', null, ` (about ${x.mentions})`), quote(x.example_ids, q))))) : null;
+const topics = (a, q) => a.map(x => h('div.theme', null, h('div.pc', null, x.comments ? `${num(x.comments)}` : x.share_pct + '%', x.comments && h('div.small.soft', { style: 'font-size:.7rem;font-weight:400' }, x.comments === 1 ? 'comment' : 'comments')), h('div', null, h('h3', null, x.name), h('p', null, x.summary), x.count && h('p.soft.small', null, x.count), quote(x.example_ids, q))));
+const asks = (t, a, q) => a.length ? h('section', null, h('h3', { style: 'margin-bottom:6px' }, t), h('ul.bul', null, a.map(x => h('li', null, x.text, h('span.soft.small', null, said(x)), quote(x.example_ids, q))))) : null;
 
+const said = x => x.count ? ` (${x.count})` : ` (about ${x.mentions})`;
 const engineNote = e => e?.limits?.length ? h('div.note', null, h('b', null, 'Before you rely on this report'), h('ul.bul', null, e.limits.map(x => h('li', null, x)))) : null;
 const RENDER = {
   audience(d) {
@@ -464,7 +465,7 @@ const RENDER = {
     }
     const r = d.report;
     return [h('p.lead', null, r.headline),
-      h('div.cols', null, h('div.stack', null, h('p', null, r.summary)), h('div.stack', null, h('h3', null, `Mood in ${num(d.comments_read)} comments`), mood(r.sentiment), h('p', null, r.sentiment.mood))),
+      h('div.cols', null, h('div.stack', null, r.summary.split('\n').map(x => h('p', null, x))), h('div.stack', null, h('h3', null, `Mood in ${num(d.receipt ? d.receipt.read - d.receipt.no_mood : d.comments_read)} comments`), d.receipt && (d.receipt.read < 20 || !(r.sentiment.positive_pct + r.sentiment.neutral_pct + r.sentiment.negative_pct)) ? h('p.soft', null, 'Too few clear comments to give percentages.') : mood(r.sentiment), h('p', null, r.sentiment.mood))),
       h('div.cols', null, block('Do next', bullets(r.action_items, 'num')), block('Video ideas from viewers', bullets(r.video_ideas))),
       block('What they talk about', topics(r.themes, q)),
       block('In their words', h('div.cols', null, asks('Questions', r.questions, q), asks('Requests', r.requests, q), asks('Complaints', r.complaints, q), asks('Praise', r.praise, q)))];
@@ -576,7 +577,9 @@ async function adminPage() {
   const invited = h('textarea', { placeholder: 'creator@gmail.com' }, d.access.invited.join('\n'));
   show(h('div.head', null, h('div.wrap', null, back(), h('h1', null, 'Admin'), h('p', null, 'Keys, limits, access and usage.'), h('div', { style: 'margin-top:16px' }, act('See the creator view', () => look('creator'), 'btn.small')))), h('div.wrap.body', null,
     block('Setup check', h('table', null, h('tbody', null, d.keys.map(k => h('tr', null, h('td', null, h('b', null, k.name), h('div.small.soft', null, k.for)), state[k.id] = h('td', null, h('span.tag.' + (k.ok ? 'good' : k.needed ? 'bad' : 'mid'), null, k.ok ? 'Set' : k.needed ? 'Missing' : 'Optional, not set'), !k.ok && h('div.small.soft', { style: 'overflow-wrap:anywhere' }, k.vars)))))),
-      h('div', null, act('Test the keys', async () => { const r = await api('admin/test-keys', 'POST'); for (const [k, v] of Object.entries(r)) state[k].replaceChildren(h('span.tag.' + (v === 'Working' ? 'good' : 'bad'), null, v)); if (!Object.keys(r).length) toast('No keys to test yet.'); })),
+      h('div', null, act('Test the keys', async () => { const r = await api('admin/test-keys', 'POST'); for (const [k, v] of Object.entries(r)) state[k].replaceChildren(h('span.tag.' + (v === 'Working' ? 'good' : 'bad'), null, v)); if (!Object.keys(r).length) toast('No keys to test yet.'); }), ' ',
+        act('Test comment reading', async () => { const r = await api('admin/test-reading', 'POST'); state.reading.replaceChildren(bullets(r.lines), h('p.small.soft', null, '64 made-up comments in English, Hindi, Marathi and Roman Hindi. This is a small, hard set, not an accuracy figure for real comments.')); }, 'btn.small')),
+      state.reading = h('div'),
       h('p.small.soft', { style: 'overflow-wrap:anywhere' }, `Redirect address to add in Google Cloud: ${d.redirect}`)),
     block('Monthly runs per person', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, h('th', null, 'Tool'), h('th', null, 'Ping team'), h('th', null, 'Creators'))), h('tbody', null, Object.entries(me.tools).map(([t, n]) => h('tr', null, h('td', null, n), cell('team', t), cell('creator', t)))))), h('p.small.soft', null, 'Admins have no limit. Limits reset on the 1st, India time.')),
     block('Who can sign in', field('Access', mode), field('Invited creators', invited, 'One email per line.'), h('div', null, act('Save limits and access', async () => { const L = {}; for (const r in limits) { L[r] = {}; for (const t in limits[r]) { if (!limits[r][t].reportValidity()) return; L[r][t] = +limits[r][t].value; } } await api('admin', 'PUT', { limits: L, mode: mode.value, invited: invited.value.split('\n') }); toast('Saved.'); }, 'btn.go'))),

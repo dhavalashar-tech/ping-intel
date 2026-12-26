@@ -14,7 +14,7 @@ SHINGLE = 4  # words per shingle; 4 survives small caption differences between t
 
 def tokens(text: str) -> list[str]:
     text = unicodedata.normalize("NFKC", text or "").lower()
-    return re.findall(r"[^\W_]+", text)
+    return re.findall(r"(?:[^\W_]|[\u0900-\u0963\u0970-\u0dff])+", text)       # with the vowel signs of Indian scripts, which \w leaves out
 
 
 def _clean_title(t: str) -> str:

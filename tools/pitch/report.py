@@ -1746,7 +1746,15 @@ def _sec_summary(pdf, data):
     _checked(pdf, data)
 
 
+def ads_known(data):
+    """Whether YouTube's traffic sources, which hold the ad views, are there."""
+    t = data.get("traffic")
+    return t is not None and not t.empty
+
+
 def ads_note(data):
+    if not ads_known(data):
+        return "YouTube didn't say how many of these views came from ads, so they can't be called organic. "
     a = data.get("ads_checked") or {}
     if not a.get("videos"):
         return ""
@@ -1756,7 +1764,7 @@ def ads_note(data):
             + "Views that YouTube added later because an ad made a video better known can't be separated. ")
 
 
-NOT_REVIEWED = "The second reading by AI didn't work this time, so only the numbers and titles were checked. "
+NOT_REVIEWED = "The second reading by AI didn't work this time, so the lines nobody could check were left out. "
 
 
 def checked_note(data):

@@ -6,6 +6,8 @@ import re
 import requests
 from yt_feedback import analyze, channel_pdf, pdf_report, pipeline, youtube
 
+from tools.engine import comments as engine, manager
+
 from ..jobs import ToolError
 from . import check
 from ..settings import env
@@ -41,11 +43,16 @@ def video(url: str, max_comments: int, language: str):
             say("Reading the video", .1)
             v = youtube.fetch_video_info(vid, key, s)
             say("Collecting viewer comments", .25)
-            comments = youtube.fetch_comments(vid, key, max_comments=max_comments, session=s)
+            def collect():                                            # the comments and what is known about THIS attempt stay together
+                info: dict = {}
+                return youtube.fetch_comments(vid, key, max_comments=max_comments, session=s, info=info), info
+            comments, info = collect()
             if len(comments) < .9 * min(v.get("comment_count") or 0, max_comments):      # fewer than there should be: ask once more, before any AI cost
-                comments = max(comments, youtube.fetch_comments(vid, key, max_comments=max_comments, session=s), key=len)
+                comments, info = max((comments, info), collect(), key=lambda x: len(x[0]))
         if not comments:
             raise ToolError("This video has no viewer comments yet, so there is nothing to analyse.")
+        if counted():
+            return _counted(v, comments, max_comments, language, info.get("complete", False), info.get("threads_left", 0), say)
         say(f"Claude is reading {len(comments):,} comments (1 to 2 minutes)", .5)
         rep, lookup, usage = analyze.analyze_comments(v, comments, language=language)
         say("Checking what was written against the comments", .8)
@@ -53,14 +60,46 @@ def video(url: str, max_comments: int, language: str):
         rep = analyze.FeedbackReport.model_validate(done)
         say("Making the PDF", .92)
         pdf = pdf_report.render_pdf(v, rep, lookup, usage)
-        return {**video_payload(v, rep, lookup, len(comments)), "checked": note,
+        return {**video_payload(v, rep, lookup, len(comments)), "method": "estimate", "checked": note,
                 "coverage": {"total": v.get("comment_count") or 0, "asked": max_comments, "read": len(comments)}}, pdf, f"Audience-Voice-{slug(v['title'])}.pdf"
     return run
+
+
+def counted() -> bool:
+    """AUDIENCE_NOTES=estimate in the settings brings back the earlier way, where one AI reads all comments at once and estimates."""
+    return env("AUDIENCE_NOTES", "count").lower() != "estimate"
+
+
+def _counted(v: dict, comments: list, asked: int, language: str, complete: bool, left: int, say):
+    """Every comment labelled, every number counted by code, every line read twice."""
+    rep, lookup, more = check.safely(lambda: engine.notes(v, comments, language, asked, complete, say))
+    r = more["receipt"]
+    n = r["read"] + sum(r["left_out"].values())              # everything that was looked at; only failures are missing
+    if left:
+        more["say"].append(f"{left} long reply threads were read only in part, to stay within YouTube's daily limit.")
+    rep = analyze.CountedReport.model_validate({**rep, "counted": r["read"], "notes": more["say"] + [more["note"]]})
+    say("Making the PDF", .92)
+    pdf = pdf_report.render_pdf(v, rep, lookup)
+    return {**video_payload(v, rep, lookup, n), "method": "count", "manifest": more["manifest"], "checked": more["note"],
+            "coverage": {"total": v.get("comment_count") or 0, "asked": asked, "read": n}, "receipt": r, "audit": more["audit"], "usage": more["usage"], "told": more["say"]}, pdf, f"Audience-Voice-{slug(v['title'])}.pdf"
 
 
 def channel_payload(ch: dict, videos: list, profile, lookup: dict, n: int) -> dict:
     return {"kind": "channel", "title": ch["title"], "channel": ch, "profile": profile.model_dump(), "comments_read": n,
             "videos_read": len(videos), "quotes": cited(lookup, profile.interests, profile.brand_mentions, profile.brand_fit)}
+
+
+def counted_profile(p: dict, lookup: dict, seed: str, usage: dict | None = None) -> dict:
+    """The mood and the share of each interest, counted over the comments instead of estimated. Without a count there is no report."""
+    names = {f"t{n}": f"{x['name']}: {x['summary']}" for n, x in enumerate(p["interests"], 1)}
+    try:
+        t = engine.tally({i: c.text for i, c in lookup.items() if not c.is_owner}, names, str(seed), usage=usage)
+    except RuntimeError as e:
+        raise manager.SendBack(f"This report was not released because the comments could not be counted. {e}. Please run it again.") from e
+    p["sentiment"].update(t["mood"])
+    for n, x in enumerate(p["interests"], 1):
+        x["share_pct"] = t["shares"][f"t{n}"]
+    return {k: v for k, v in t.items() if k not in ("moods", "shares")}
 
 
 def channel(creds, language: str):
@@ -75,13 +114,16 @@ def channel(creds, language: str):
             progress=lambda i, n, t: say(f"Collecting comments, video {i} of {n}", .15 + .3 * i / n),
             wait=lambda f: (say("Claude is reading the comments (1 to 3 minutes)", .5), f())[1])
         lookup = {k: youtube.Comment(**v) for k, v in res["lookup"].items()}
+        say("Counting moods and interests over the comments", .7)
+        usage: dict = {}
+        tally = check.safely(lambda: counted_profile(res["profile"], lookup, res["channel"]["id"] if "id" in res["channel"] else res["channel"]["title"], usage))
         say("Checking what was written against the comments", .8)
         done, note = check.safely(lambda: check.channel_notes(res["profile"], res["channel"], res["videos"], res["analytics"], lookup))
         profile = ChannelProfile.model_validate(done)
         say("Making the PDF", .92)
         pdf = channel_pdf.render_channel_pdf(res["channel"], res["videos"], profile, lookup, res["analytics"], res["usage"])
         out = channel_payload(res["channel"], res["videos"], profile, lookup, res["cost"]["comments"])
-        out["checked"] = note
+        out["checked"], out["tally"], out["usage"] = note, tally, usage
         out["coverage"] = {"total": sum(x.get("comment_count") or 0 for x in res["videos"]), "asked": 50 * len(res["videos"]), "read": out["comments_read"]}
         return out, pdf, f"Audience-Profile-{slug(res['channel']['title'])}.pdf"
     return run

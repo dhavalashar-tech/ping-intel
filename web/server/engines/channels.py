@@ -261,7 +261,7 @@ def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: l
         "lists": {k: {"top": v["top_period"][:5], "latest": v["recent"][:5], "ads": v.get("ad_led", [])} for k, v in (data.get("strategy_lists") or {}).items()},
         "advice": data.get("advice"),
         "traffic": _traffic(data.get("traffic")),
-        "notes": notes, "checked": report.checked_note(data),
+        "notes": notes, "checked": report.checked_note(data), "ads_known": report.ads_known(data), "plain_summary": bool(data.get("plain")),
     }
 
 
@@ -361,7 +361,7 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
                         data.pop(k, None)
                     notes.append("The written advice: it couldn't be checked against the data, so it was left out")
             if mode == "diagnosis" and not data.get("diag"):        # page 1 never comes out without its summary
-                data["diag"] = report.plain_summary(data)
+                data["diag"], data["plain"] = report.plain_summary(data), True          # written by code
             say("Making the PDF", .93)
             pdf = build(data, start, end, mode, voices, opts)
             say("Checking the finished report once more", .97)

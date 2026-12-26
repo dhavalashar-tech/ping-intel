@@ -576,6 +576,22 @@ def test_keys(u=Depends(admin_user)):
     return out
 
 
+@app.post("/api/admin/test-reading")
+def test_reading(u=Depends(admin_user)):
+    """The 64 made-up test comments read by the real AI. Costs a few cents. The marks are for this small hard set only."""
+    from tools.engine import bench
+    if not S.env("ANTHROPIC_API_KEY"):
+        raise ToolError("The Claude key is needed for this test.")
+    r = bench.live()
+    p, s = r["points"], r["second_reader"] or {}
+    return {**r, "claims": bench.claims_gate(), "lines": [
+        f"Sorting (real, spam, order to an AI): {r['sorting']['right']} of {r['sorting']['of']} right",
+        *(f"{name}: {p[k]['found_right']} points found, {p[k]['missed']} missed, {p[k]['found_wrong']} wrongly added" for k, name in (("en", "English"), ("hi", "Hindi"), ("mr", "Marathi"), ("hinglish", "Roman Hindi")) if k in p),
+        f"Mood: {r['mood']['right']} of {r['mood']['of']} right",
+        f"Requests counted exactly: {sum(x['expected'] == x['got'] for x in r['requests'].values())} of {len(r['requests'])} topics",
+        f"Second reader: {s.get('by') or 'did not answer'}, disputed {s.get('disputed', 0)} of {s.get('checked', 0)}"]}
+
+
 Limits = dict[Literal["audience", "reupload", "matcher", "pitch", "diagnosis", "ranks"], int]
 
 

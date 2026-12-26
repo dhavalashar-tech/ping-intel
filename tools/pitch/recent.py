@@ -114,6 +114,18 @@ def _prompt(channel_title, df, comments):
             "(no 'amazing', 'incredible'). Be specific.\n\n" + "\n\n".join(blocks))
 
 
+def count_moods(data, read, seed):
+    """Each upload's mood, counted. Under 20 readable comments a percentage says nothing, so none is given."""
+    from collections import Counter
+
+    from tools.engine import comments as engine
+    texts = {f"{v}#{n}": c["text"] for v, cs in read.items() for n, c in enumerate(cs)}
+    moods = engine.tally(texts, {}, str(seed))["moods"]
+    for v in data["videos"]:
+        c = Counter(m for i, m in moods.items() if i.rsplit("#", 1)[0] == v.get("video"))
+        v["sentiment"] = {k[:-4]: x for k, x in engine.percent(c).items()} if sum(c.values()) - c["unclear"] >= engine.FEW else {}
+
+
 def decode(creds, channel_id, channel_title, df, api_key, model=None, youtube_api_key=None):
     df = decode_set(df)
     ids = df["video"].tolist()
@@ -129,6 +141,8 @@ def decode(creds, channel_id, channel_title, df, api_key, model=None, youtube_ap
     data.setdefault("brand_takeaways", [])
     read = _pick(df, comments)
     data["comments_read"] = sum(map(len, read.values()))
+    if api_key:
+        count_moods(data, read, channel_id)
     data["sample"] = [f'{titles[v]}: {c["text"][:200]}' for v, cs in read.items() for c in cs][:150]
     return data
 
