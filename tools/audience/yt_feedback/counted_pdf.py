@@ -294,5 +294,5 @@ def render(video: dict, r, lookup: dict) -> bytes:
     pdf.ln(6)
     total = video.get("comment_count") or 0
     pdf.para(f"How this report was made: {len(lookup):,}{f' of the {total:,}' if total > len(lookup) else ''} public comments were read with the YouTube Data API. AI labelled each comment, "
-             "wrote the summary, tips, titles and opening lines; code made every count. Quotes and like counts are taken directly from YouTube.", 8, MUTED, h=4.2)
+             "and words the summary, tips, titles and opening lines where there are any; code made every count. Quotes and like counts are taken directly from YouTube.", 8, MUTED, h=4.2)
     return bytes(pdf.output())

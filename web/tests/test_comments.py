@@ -927,6 +927,50 @@ def test_lines_after_a_second_font_stay_visible():
         assert all(manager._letters(t) in text for t in lines)
 
 
+# ---------- found by the first real report of this version ----------
+def test_real_1_a_refusal_counts_whatever_reason_the_reader_gives():
+    def own_words(p):
+        d, who = critic(refuses=("They enjoy the kitchen.",))(p)
+        for v in d["verdicts"]:
+            if v.get("wrong") == ["choice"]:
+                v["wrong"] = ["promises more views"]
+        return d, who
+    rep, _, m = make(some(60, 25), wr=scribe(), sec=own_words)
+    assert rep["summary"].startswith("Start with the batter.") and "They enjoy" not in json.dumps(rep)          # approved lines stay, the refused one goes
+    assert rep["opportunities"][0]["title"] == TITLES["title"] and "Fry one batch" in " ".join(rep["action_items"])
+    assert C._verdicts({"verdicts": [{"id": "c1", "ok": False, "wrong": ["bad mood"]}]}, {"c1": 1}) == {}         # labels still need an exact reason
+
+
+def test_real_1_lines_left_out_are_never_left_out_in_silence():
+    rep, _, m = make(some(60, 25), wr=scribe(), sec=critic(lets_pass=C.FALSE_LINES[:2]))
+    assert "Fry one batch" not in json.dumps(rep) and any("were left out this time" in t for t in m["say"])
+    assert "wrote the summary" not in m["note"] and not any("were left out this time" in t for t in make(some(60, 25), wr=scribe(), sec=critic())[2]["say"])
+
+
+AD = {**{f"Take this ad away, number {n}": [("ads", "complaint")] for n in range(5)}, "No more ads, make it stop": [("ads", "request")], **{f"Red soup is the best, number {n}": [("red soup", "praise")] for n in range(25)},
+      **{f"Kitchenia soup, yum, number {n}": [("kitchenia soup", "praise")] for n in range(17)}, **{f"Soup looks yummy, number {n}": [("soup", "praise")] for n in range(10)}, **{f"Love the chef, number {n}": [("chef", "praise")] for n in range(9)},
+      **{f"Love the plates, number {n}": [("plates", "praise")] for n in range(8)}, **{f"Nice video, number {n}": [("video", "praise")] for n in range(60)}, **{f"Hello from town {n}": [] for n in range(120)}}
+
+
+def test_real_2_a_few_complaints_do_not_become_a_video_or_the_headline():
+    rep, _, m = make(said_by(AD), labelled(AD), sec=knows(AD))
+    assert rep["opportunities"] == [] and rep["headline"].startswith("Praised most often: Red soup (25") and "Your viewers' biggest need: Ads (6" in rep["summary"]      # 6 of 254 is said, not shouted
+    assert rep["complaints"][0]["text"] == "Ads" and any("Fix ads" in x for x in rep["action_items"])
+
+
+def test_real_2_praise_gives_two_different_actions_at_most():
+    keep = [x.split("\n")[0] for x in make(said_by(AD), labelled(AD), sec=knows(AD))[0]["video_ideas"]]
+    assert keep == ["Do more with red soup", "Do more with chef"]
+
+
+def test_real_2_strong_demand_needs_a_real_share_of_the_comments():
+    few = {**{f"How much salt, number {n}": [("salt quantity", "question")] for n in range(6)}, **{f"Hello from town {n}": [] for n in range(250)}}
+    (o,) = make(said_by(few), labelled(few), sec=knows(few))[0]["opportunities"]
+    assert o["share_of_top"] == 100 and o["strength"] == "Medium"
+    few = {**dict(list(few.items())[:6]), **{f"Hello from town {n}": [] for n in range(500)}}
+    assert make(said_by(few), labelled(few), sec=knows(few))[0]["opportunities"][0]["strength"] == "Smaller"
+
+
 # ---------- found by the stress test ----------
 def test_emoji_and_odd_signs_never_hold_a_report_back():
     from yt_feedback import counted_pdf
