@@ -408,8 +408,10 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
 
     # ---- method ----
     pdf.ln(6)
+    total = video.get("comment_count") or 0
+    of_all = f" of the video's {total:,}" if total > len(lookup) else ""
     note = (
-        f"How this report was made: {len(lookup):,} public comments were read with the YouTube Data API and "
+        f"How this report was made: {len(lookup):,}{of_all} public comments were read with the YouTube Data API and "
         "analysed by Ping's AI. Percentages and mention counts are AI estimates; quotes and like counts "
         "are taken directly from YouTube."
     )

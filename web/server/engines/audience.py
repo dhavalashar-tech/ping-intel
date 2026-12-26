@@ -42,6 +42,8 @@ def video(url: str, max_comments: int, language: str):
             v = youtube.fetch_video_info(vid, key, s)
             say("Collecting viewer comments", .25)
             comments = youtube.fetch_comments(vid, key, max_comments=max_comments, session=s)
+            if len(comments) < .9 * min(v.get("comment_count") or 0, max_comments):      # fewer than there should be: ask once more, before any AI cost
+                comments = max(comments, youtube.fetch_comments(vid, key, max_comments=max_comments, session=s), key=len)
         if not comments:
             raise ToolError("This video has no viewer comments yet, so there is nothing to analyse.")
         say(f"Claude is reading {len(comments):,} comments (1 to 2 minutes)", .5)
@@ -51,7 +53,8 @@ def video(url: str, max_comments: int, language: str):
         rep = analyze.FeedbackReport.model_validate(done)
         say("Making the PDF", .92)
         pdf = pdf_report.render_pdf(v, rep, lookup, usage)
-        return {**video_payload(v, rep, lookup, len(comments)), "checked": note}, pdf, f"Audience-Voice-{slug(v['title'])}.pdf"
+        return {**video_payload(v, rep, lookup, len(comments)), "checked": note,
+                "coverage": {"total": v.get("comment_count") or 0, "asked": max_comments, "read": len(comments)}}, pdf, f"Audience-Voice-{slug(v['title'])}.pdf"
     return run
 
 
@@ -79,5 +82,6 @@ def channel(creds, language: str):
         pdf = channel_pdf.render_channel_pdf(res["channel"], res["videos"], profile, lookup, res["analytics"], res["usage"])
         out = channel_payload(res["channel"], res["videos"], profile, lookup, res["cost"]["comments"])
         out["checked"] = note
+        out["coverage"] = {"total": sum(x.get("comment_count") or 0 for x in res["videos"]), "asked": 50 * len(res["videos"]), "read": out["comments_read"]}
         return out, pdf, f"Audience-Profile-{slug(res['channel']['title'])}.pdf"
     return run

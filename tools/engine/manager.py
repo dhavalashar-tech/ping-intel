@@ -19,6 +19,7 @@ _sheet: contextvars.ContextVar[dict | None] = contextvars.ContextVar("engine_she
 
 TOO_MANY = .4            # more than this share of the lines taken out: the work wasn't good enough. A starting limit
 FEW_COMMENTS = 30        # fewer viewer comments than this can't speak for an audience. A starting limit
+ENOUGH = .9              # below this share of the comments, the reader is told how many were read
 MIN_WORDS = 30           # the same limit as the Reupload Finder's own rule for a "strong" match
 
 
@@ -64,6 +65,8 @@ def _video(r: dict) -> list[str]:
         out.append("the mood percentages did not add up")
     if any(x.get("mentions", 0) > r["comments_read"] for g in groups for x in g):
         out.append("a point claimed more comments than were read")
+    if r.get("coverage") and r["coverage"]["read"] != r["comments_read"]:
+        out.append("the number of comments read was not reported correctly")
     return out
 
 
@@ -145,11 +148,27 @@ def _weak(sheet: dict) -> bool:
     return total >= 6 and sheet["removed"] / total > TOO_MANY
 
 
+def coverage(r: dict) -> list[str]:
+    """How many of the comments that exist were read, and why not all."""
+    out, c = [], r.get("coverage")
+    if c and c["total"] and c["read"] < ENOUGH * c["total"]:
+        why = (f"This run was set to read up to {c['asked']:,}." if c["asked"] < c["total"] else
+               "YouTube did not give the rest. They are usually hidden, deleted or held for review.")
+        out.append(f"{c['read']:,} of {c['total']:,} comments were read ({round(100 * c['read'] / c['total'])}%). {why}")
+    for name, v in (r.get("voices") or {}).items():
+        st = v.get("stats") or {}
+        n, all_ = st.get("comments_read") or 0, st.get("comments_collected") or 0
+        if all_ and n < ENOUGH * all_:
+            out.append(f"{name}: {n:,} of the {all_:,} collected comments were read ({round(100 * n / all_)}%), the most liked first.")
+    return out
+
+
 def limits(r: dict, sheet: dict) -> list[str]:
     """What the reader must know before relying on it."""
     out, n = [], r.get("comments_read")
     if kind_of(r) in ("video", "channel") and n is not None and n < FEW_COMMENTS:
         out.append(f"Only {n} {'comment was' if n == 1 else 'comments were'} read. That is too few to speak for the whole audience.")
+    out += coverage(r)
     if not sheet["reviewed"]:
         out.append("The second reading by AI didn't work this time, so only numbers, titles and quotes were checked.")
     if _weak(sheet):

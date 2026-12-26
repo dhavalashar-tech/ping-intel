@@ -1181,3 +1181,31 @@ def test_held_report_costs_nothing_and_admin_sees_why(server, monkeypatch):
     signed_in(c, "boss@pingnetwork.in")
     d = c.get("/intel/api/admin").json()["decisions"][0]
     assert d["status"] == "held" and d["attempts"] == 2 and "could not be found" in d["why"]
+
+
+def test_engine_catches_unread_comments():
+    r = {**sample("audience"), "comments_read": 898, "coverage": {"total": 2000, "asked": 2000, "read": 898}}
+    assert manager.inspect(r, None, CLEAN) == []
+    assert "898 of 2,000 comments were read (45%). YouTube did not give the rest" in manager.limits(r, CLEAN)[0]
+    r["coverage"]["asked"] = 898
+    assert "set to read up to 898" in manager.limits(r, CLEAN)[0]
+    assert manager.inspect({**r, "comments_read": 2000}, None, CLEAN) == ["the number of comments read was not reported correctly"]
+    assert manager.limits({**r, "comments_read": 1950, "coverage": {"total": 2000, "asked": 2000, "read": 1950}}, CLEAN) == []
+    d = {"kind": "diagnosis", "voices": {"Shorts": {"stats": {"comments_read": 300, "comments_collected": 1000}}}}
+    assert "Shorts: 300 of the 1,000" in manager.limits(d, CLEAN)[0]
+
+
+def test_long_reply_threads_are_read_to_the_end(monkeypatch):
+    from yt_feedback import youtube as y
+    reply = lambda i: {"id": f"r{i}", "snippet": {"authorDisplayName": "a", "textOriginal": f"reply {i}", "likeCount": 0}}  # noqa: E731
+
+    def get(session, path, params):
+        if path == "commentThreads":
+            return {"items": [{"snippet": {"totalReplyCount": 150, "topLevelComment": {"id": "t", "snippet": {"textOriginal": "top"}}},
+                               "replies": {"comments": [reply(i) for i in range(5)]}}]}
+        start = int(params.get("pageToken", 0))
+        return {"items": [reply(i) for i in range(start, min(start + 100, 150))], **({"nextPageToken": "100"} if start == 0 else {})}
+    monkeypatch.setattr(y, "_get", get)
+    got = y.fetch_comments("v", "k", max_comments=2000, session=object())
+    assert len(got) == 151 == len({c.id for c in got})
+    assert len(y.fetch_comments("v", "k", max_comments=60, session=object())) == 60

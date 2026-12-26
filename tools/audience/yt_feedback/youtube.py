@@ -80,6 +80,9 @@ def fetch_video_info(video_id: str, api_key: str, session: requests.Session | No
     }
 
 
+MAX_THREADS = 100          # long reply threads opened one by one; each costs 1 unit of the daily quota
+
+
 def fetch_comments(
     video_id: str,
     api_key: str,
@@ -94,6 +97,7 @@ def fetch_comments(
     """
     session = session or requests.Session()
     out: list[Comment] = []
+    long_threads: list[str] = []          # YouTube hands over only the first few replies of a thread with the page
     page_token = None
     while len(out) < max_comments:
         params = {
@@ -119,7 +123,10 @@ def fetch_comments(
                 published_at=ts.get("publishedAt", ""),
             ))
             if include_replies:
-                for r in (item.get("replies") or {}).get("comments", []):
+                inline = (item.get("replies") or {}).get("comments", [])
+                if int(item["snippet"].get("totalReplyCount", 0)) > len(inline):
+                    long_threads.append(top["id"])
+                for r in inline:
                     rs = r["snippet"]
                     out.append(Comment(
                         id=r["id"],
@@ -135,5 +142,20 @@ def fetch_comments(
         page_token = data.get("nextPageToken")
         if not page_token:
             break
+    have = {c.id for c in out}
+    for parent in long_threads[:MAX_THREADS]:
+        page_token = None
+        while len(out) < max_comments:
+            params = {"part": "snippet", "parentId": parent, "maxResults": 100, "textFormat": "plainText", "key": api_key}
+            data = _get(session, "comments", {**params, **({"pageToken": page_token} if page_token else {})})
+            for r in data.get("items", []):
+                rs = r["snippet"]
+                if r["id"] not in have:
+                    have.add(r["id"])
+                    out.append(Comment(id=r["id"], author=rs.get("authorDisplayName", ""), text=rs.get("textOriginal") or rs.get("textDisplay", ""),
+                                       likes=int(rs.get("likeCount", 0)), reply_count=0, published_at=rs.get("publishedAt", ""), is_reply=True))
+            page_token = data.get("nextPageToken")
+            if not page_token:
+                break
     return out[:max_comments]
 
