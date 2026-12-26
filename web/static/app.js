@@ -447,9 +447,9 @@ function mood(s) {
   const p = [[s.positive_pct ?? s.positive, '#8fd9ae', 'Positive'], [s.neutral_pct ?? s.neutral, '#d5def0', 'Neutral'], [s.negative_pct ?? s.negative, '#ffb19e', 'Negative']];
   return h('div', null, h('div.mood', { role: 'img', 'aria-label': p.map(x => `${x[2]} ${x[0]}%`).join(', ') }, p.map(([n, c]) => h('i', { style: `flex:${n} 0 0;background:${c}` }, n >= 7 ? n + '%' : ''))), h('div.ends', null, p.map(x => h('span', null, x[2]))));
 }
-const quote = (ids, q) => { const c = (ids || []).map(i => q[i]).find(Boolean); return c && h('blockquote', null, c.text, h('div.small.soft', null, `${num(c.likes)} likes`)); };
+const quote = (ids, q, n = 1) => (ids || []).map(i => q[i]).filter(Boolean).slice(0, n).map(c => h('blockquote', null, c.text, h('div.small.soft', null, `${num(c.likes)} like${c.likes === 1 ? '' : 's'}`)));
 const topics = (a, q) => a.map(x => h('div.theme', null, h('div.pc', null, x.comments ? `${num(x.comments)}` : x.share_pct + '%', x.comments && h('div.small.soft', { style: 'font-size:.7rem;font-weight:400' }, x.comments === 1 ? 'comment' : 'comments')), h('div', null, h('h3', null, x.name), h('p', null, x.summary), x.count && h('p.soft.small', null, x.count), quote(x.example_ids, q))));
-const asks = (t, a, q) => a.length ? h('section', null, h('h3', { style: 'margin-bottom:6px' }, t), h('ul.bul', null, a.map(x => h('li', null, x.text, h('span.soft.small', null, said(x)), quote(x.example_ids, q))))) : null;
+const asks = (t, a, q) => a.length ? h('section', null, h('h3', { style: 'margin-bottom:6px' }, t), h('ul.bul', null, a.map(x => h('li', null, x.text, h('span.soft.small', null, said(x)), quote(x.example_ids, q, x.show || 1))))) : null;
 
 const said = x => x.count ? ` (${x.count})` : ` (about ${x.mentions})`;
 const engineNote = e => e?.limits?.length ? h('div.note', null, h('b', null, 'Before you rely on this report'), h('ul.bul', null, e.limits.map(x => h('li', null, x)))) : null;

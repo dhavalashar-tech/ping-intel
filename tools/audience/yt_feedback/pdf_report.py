@@ -168,9 +168,11 @@ class _PDF(FPDF):
 
 
 def _quotes(pdf: _PDF, ids: list[str], lookup: dict[str, Comment], n: int = 1):
+    x = pdf.get_x()
     for cid in ids[:n]:
         c = lookup.get(cid)
         if c:
+            pdf.set_x(x)
             pdf.quote(c.text, c.likes)
 
 
@@ -205,7 +207,7 @@ def _items_section(pdf: _PDF, title: str, items: list[Item], lookup: dict[str, C
         pdf.set_xy(pdf.l_margin + 7, y)
         pdf.multi_cell(pdf.cw - 7, 5.2, clean(it.text) + mentions, new_x="LMARGIN", new_y="NEXT", align="L")
         pdf.set_x(pdf.l_margin + 7)
-        _quotes(pdf, it.example_ids, lookup, 1)
+        _quotes(pdf, it.example_ids, lookup, getattr(it, "show", 1))
         pdf.ln(1)
 
 
@@ -295,19 +297,21 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
         pdf.para(x, 10)
 
     # ---- sentiment ----
+    few = counted and counted < 20                 # a share of so few comments says nothing
     pdf.h2("Overall mood")
-    pdf.para(s.mood, 10)
+    if not few or s.mood != report.summary:
+        pdf.para(s.mood, 10)
     pdf.ln(2)
     x, y, bw = pdf.l_margin, pdf.get_y(), pdf.cw
-    for pct, col in ((p, POS), (n, NEU), (g, NEG)):
+    for pct, col in () if few else ((p, POS), (n, NEU), (g, NEG)):
         if pct:
             pdf.set_fill_color(*col)
             pdf.rect(x, y, bw * pct / 100, 6, style="F")
             x += bw * pct / 100
-    pdf.set_y(y + 9)
+    pdf.set_y(y + (0 if few else 9))
     pdf.set_font("body", "", 8.5)
     lx = pdf.l_margin
-    for label, pct, col in (("Positive", p, POS), ("Neutral", n, NEU), ("Negative", g, NEG)):
+    for label, pct, col in () if few else (("Positive", p, POS), ("Neutral", n, NEU), ("Negative", g, NEG)):
         pdf.set_fill_color(*col)
         pdf.rect(lx, pdf.get_y() + 1.3, 2.6, 2.6, style="F")
         pdf.set_xy(lx + 4, pdf.get_y())
@@ -315,10 +319,12 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
         txt = f"{label} {pct}%"
         pdf.cell(pdf.get_string_width(txt) + 8, 5, txt)
         lx = pdf.get_x()
-    pdf.ln(7)
+    pdf.ln(0 if few else 7)
 
     # ---- themes ----
     pdf.h2("What people are talking about")
+    if not report.themes:
+        pdf.para("No topic came up clearly.", 9.5, MUTED)
     for t in report.themes:
         if pdf.get_y() > pdf.h - 40:
             pdf.add_page()
@@ -348,7 +354,7 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
     _items_section(pdf, "What viewers loved", report.praise, lookup, "No standout praise.", counted)
 
     # ---- most-liked comments (real data, not AI) ----
-    top = sorted((c for c in lookup.values() if not c.is_reply and not c.is_owner), key=lambda c: c.likes, reverse=True)[:5]
+    top = sorted((c for c in lookup.values() if not c.is_reply and not c.is_owner and re.search(r"\w", clean(c.text))), key=lambda c: c.likes, reverse=True)[:5]
     if top:
         pdf.h2("Most-liked comments")
         for c in top:

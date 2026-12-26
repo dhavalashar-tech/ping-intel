@@ -53,13 +53,13 @@ def _f1(tp, fp, fn):
     return {"found_right": tp, "found_wrong": fp, "missed": fn, "precision": round(p, 3), "recall": round(r, 3), "f1": round(2 * p * r / (p + r), 3) if p + r else 0.0}
 
 
-def run(ask, second=None) -> dict:
+def run(ask, second=None, strong=None) -> dict:
     look, key = lookup(), key_labels()
     aside = C._set_aside(look)
     labels, failed = C.label({i: c.text for i, c in look.items() if i not in aside}, ask)
-    topics, grouped = C.group_topics(labels, ask)
+    topics, grouped = C.group_topics(labels, strong or ask)
     led = C.Ledger(look, aside, labels, failed, topics)
-    checked = C.audit(led, second, "benchmark") if second else None
+    checked = C.audit(led, second, "benchmark", strong, strong) if second else None
     lang = {f"c{n}": x["language"] for n, x in enumerate(SET["comments"], 1)}
     want_kind = {f"c{n}": KIND[x["expected_labels"]["disposition"]] for n, x in enumerate(SET["comments"], 1)}
     got_kind = {i: "failed" if i in led.failed else led.aside.get(i, "comment") for i in look}
@@ -110,7 +110,7 @@ def claims_gate() -> dict:
 
 def live() -> dict:
     usage: dict = {}
-    r = run(lambda p: ai.claude(p, ai.LABELLER, usage), lambda p: ai.second(p, usage))
+    r = run(lambda p: ai.claude(p, ai.LABELLER, usage), lambda p: ai.second(p, usage), lambda p: ai.claude(p, ai.CHECKER, usage))
     return {**r, "usage": usage, "model": ai.LABELLER}
 
 

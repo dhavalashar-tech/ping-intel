@@ -241,7 +241,10 @@ def test_missed_points_are_looked_for():
                 v.update(ok=False, wrong=["missing"])
         return d, who
     rep, _, m = make(some(1000, 600), lazy, sec=sees)
-    assert m["audit"]["missed"] > 50 and not rep["requests"][0]["confirmed"] and any("too low" in x for x in m["say"])
+    x = rep["requests"][0]
+    assert m["audit"]["missed"] == 299 and x["mentions"] == 301 and x["count"].startswith("at least 301") and any("at least" in t for t in m["say"])
+    rep, _, m = make(some(1000, 600), lazy, sec=sees, fix=reads)                        # a stronger AI reads what was missed, and the count is whole again
+    assert rep["requests"][0]["mentions"] == 600 and rep["requests"][0]["count"].startswith("600 comments") and m["audit"]["mended"] == 299 and rep["video_ideas"]
 
 
 def test_an_order_that_fools_the_first_ai_does_not_reach_the_count():
@@ -309,7 +312,7 @@ def test_every_language_has_every_sentence():
     page = (S.WEB / "static/app.js").read_text()
     assert set(re.search(r"const LANGS = \[(.*?)\]", page)[1].replace("'", "").split(", ")) == set(phrases.TEXT)
     rep = make(some(60, 25, text="Please show how to make the batter, बैटर"), language="Hindi")[0]
-    assert rep["headline"].startswith("सबसे ज़्यादा माँग: बैटर") and rep["themes"][0]["name"] == "Kitchen"      # nobody wrote the other word
+    assert rep["headline"].startswith("दर्शकों की सबसे बड़ी ज़रूरत: बैटर") and rep["themes"][0]["name"] == "Kitchen"      # nobody wrote the other word
 
 
 def test_each_action_shows_its_own_count():
@@ -337,6 +340,78 @@ def test_a_divided_audience_is_not_told_to_make_more():
     rep = make(some(100, 60), split, sec=ok)[0]
     assert rep["requests"][0]["against"] == 30 and "30 against it" in rep["requests"][0]["count"]
     assert not any("Batter" in x for x in rep["video_ideas"]) and any(x.startswith("Ask viewers") for x in rep["action_items"])
+
+
+# ---------- the first real reports: what they got wrong ----------
+REAL = [("Can I use atta instead of maida", "maida replacement", "question"), ("Is wheat flour ok here", "wheat flour version", "question"), ("Please make one with jaggery and atta", "jaggery version", "request"),
+        ("Maida is unhealthy, any other flour?", "maida replacement", "question"), ("Which flour other than maida works", "flour choice", "question"),
+        ("I tried this and it broke in the oil", "recipe complaints", "failed"), ("Made it exactly like this, came out very bad", "wheat flour quantity", "failed"), ("Tried with jaggery, not crispy at all", "crispiness", "failed"),
+        ("Followed every step, total failure", "recipe praise", "failed"), ("Music is irritating", "audio complaints", "complaint"), ("I watch it on mute because of the music", "audio complaints", "complaint"),
+        ("The song is too loud", "music feedback", "complaint"), ("Add some flour if it sticks", "dough tip", "information")] + [(f"Very nice recipe number {n}", "recipe praise", "praise") for n in range(30)]
+
+
+def real_reads(p):
+    if "names of topics" in p:
+        r = [json.loads(x) for x in p.strip().splitlines() if x.startswith('{"id"')]
+        pick = lambda *w: [x["id"] for x in r if any(y in x["topic"] for y in w)]  # noqa: E731
+        return {"groups": [{"name": "maida replacement", "ids": pick("maida", "wheat flour v", "jaggery", "flour choice")}, {"name": "music complaints", "ids": pick("audio", "music")}]}
+    know = {t: (a, b) for t, a, b in REAL}
+    return {"comments": [{"id": r["id"], "kind": "comment", "mood": "positive" if know[r["text"]][1] == "praise" else "neutral", "points": [{"topic": know[r["text"]][0], "intent": know[r["text"]][1], "quote": r["text"]}]} for r in rows(p)]}
+
+
+def real_agrees(p):
+    know, out = {t: b for t, _, b in REAL}, []
+    for x in (json.loads(y) for y in p.splitlines() if y.startswith('{"id"')):
+        bad = "comment" in x and (x["comment"] not in know or not x["point 1"].startswith(know[x["comment"]]) or "maida" not in x["point 1"] and "flour" in x["comment"].lower() and know[x["comment"]] == "question")
+        out.append({"id": x["id"], "ok": not bad, **({"wrong": ["point 1"]} if bad else {})})
+    return {"verdicts": out}, "Gemini"
+
+
+def test_a_real_kind_of_report_leads_with_the_need():
+    cs = [Comment(id=f"r{n}", author="", text=t, likes=0, reply_count=0, published_at="", author_id=f"a{n}") for n, (t, _, _) in enumerate(REAL)]
+    rep, _, m = make(cs, real_reads, sec=real_agrees)
+    assert rep["headline"] == "What viewers need most: Maida replacement (5 comments from 5 commenters)"          # questions and requests for the same thing are one need
+    assert "It didn't work when they tried it (4 comments from 4 commenters)" in rep["summary"] and "Music (3 comments" in rep["summary"]
+    first = rep["complaints"][0]
+    assert first["mentions"] == 4 and first["show"] == 3 and len(first["example_ids"]) == 3                        # four different topics, one problem
+    s = json.dumps(rep).lower()
+    assert "praise\"" not in s.replace('"praise"', "") and "music complaints" not in s and "audio" not in s and not any("flour" in x["text"].lower() for x in rep["requests"])
+    ideas = rep["video_ideas"] + rep["action_items"]
+    assert not any("Do this again" in x for x in ideas)
+    assert any("Maida replacement" in x and "Early sign" not in x for x in ideas) and any("what usually goes wrong" in x and "[Early sign: 4 comments" in x for x in ideas) and any("Music" in x and "Early sign" in x for x in ideas)
+
+
+@pytest.mark.parametrize("n", [5, 12, 19, 20, 21, 47, 48, 49, 60, 97, 150, 400])
+def test_mistakes_are_hidden_in_reports_of_every_size(n):
+    a = make(some(n, n // 2))[2]["audit"]
+    assert a["planted"] >= C.PLANTS // 2 and a["ok"], a
+
+
+def test_topic_names_are_things_not_feelings():
+    for a, b in (("recipe praise", "recipe"), ("Audio complaints", "audio"), ("request captions", "captions"), ("praise", "video"), ("problem", "video"), ("maida replacement", "maida replacement")):
+        assert C._subject(a) == b
+
+
+def test_almost_no_comments_costs_nothing(server, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(audience.youtube, "fetch_video_info", lambda *a: {"id": "v", "title": "Song", "comment_count": 1})
+    monkeypatch.setattr(audience.youtube, "fetch_comments", lambda *a, info=None, **k: (info.update(complete=True, threads_left=0), some(1, 0))[1])
+    monkeypatch.setattr(ai, "claude", lambda *a, **k: 1 / 0)
+    c = signed_in(server)
+    j = finish(c, c.post("/intel/api/audience/video", json={"url": U}, headers=H))
+    assert j["status"] == "failed" and "Only 1 viewer comment was found" in j["error"] and "no run was used" in j["error"]
+    assert c.get("/intel/api/me").json()["usage"]["audience"]["used"] == 0
+
+
+def test_small_report_shows_no_share_and_no_empty_parts():
+    import io
+    from pypdf import PdfReader
+    cs = some(6, 0, other="Nice kitchen, lovely video")
+    cs[0].text, cs[0].likes = "🔥🔥🔥", 99
+    rep, look, m = make(cs, lambda p: {"groups": []} if "names of" in p else {"comments": [{"id": r["id"], "kind": "comment", "mood": "positive", "points": []} for r in rows(p)]}, sec=lambda p: ({"verdicts": [
+        {"id": x["id"], "ok": "point 1" not in x, **({"wrong": ["point 1"]} if "point 1" in x else {})} for x in (json.loads(y) for y in p.splitlines() if y.startswith('{"id"'))]}, "Gemini"))
+    r = audience.analyze.CountedReport.model_validate({**rep, "counted": m["receipt"]["read"], "notes": m["say"]})
+    text = " ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(audience.pdf_report.render_pdf({"title": "Song"}, r, look))).pages).split())
+    assert "Positive 100%" not in text and "No topic came up clearly" in text and text.count("Mood could be read") == 1 and "“”" not in text
 
 
 # ---------- the other four tools ----------
@@ -420,7 +495,7 @@ def test_03_leaving_out_almost_everything_is_refused():
 
 
 def test_04_few_comments_or_one_person_give_no_advice():
-    for cs in (some(3, 3), some(40, 22, people=4)):
+    for cs in (some(6, 3), some(40, 22, people=4)):
         rep, _, more = make(cs)
         assert not rep["video_ideas"] and not rep["action_items"] and any("too few for advice" in x for x in more["say"])
     cs = some(40, 22)

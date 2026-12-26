@@ -58,6 +58,7 @@ class CountedTheme(Theme):
 class CountedItem(Item):
     people: int = 0
     against: int = 0
+    show: int = 1               # how many of the quoted comments are printed
     count: str = ""
     confirmed: bool = False
 

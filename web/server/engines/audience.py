@@ -72,7 +72,11 @@ def counted() -> bool:
 
 def _counted(v: dict, comments: list, asked: int, language: str, complete: bool, left: int, say):
     """Every comment labelled, every number counted by code, every line read twice."""
-    rep, lookup, more = check.safely(lambda: engine.notes(v, comments, language, asked, complete, say))
+    try:
+        rep, lookup, more = check.safely(lambda: engine.notes(v, comments, language, asked, complete, say))
+    except engine.TooFew as e:
+        n = e.args[0]
+        raise ToolError(f"Only {n} viewer {'comment was' if n == 1 else 'comments were'} found on this video. That is too few for a report, so nothing was read and no run was used.")
     r = more["receipt"]
     n = r["read"] + sum(r["left_out"].values())              # everything that was looked at; only failures are missing
     if left:

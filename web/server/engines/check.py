@@ -5,7 +5,7 @@ import json
 import logging
 import re
 
-from tools.engine import claims, manager
+from tools.engine import claims, comments, manager
 from tools.pitch import verify
 
 from .. import settings as S
@@ -26,7 +26,7 @@ def safely(fn):
     """AI text that couldn't be checked is never released."""
     try:
         return fn()
-    except (ToolError, manager.SendBack):
+    except (ToolError, manager.SendBack, comments.TooFew):
         raise
     except Exception:
         logging.getLogger("ping_intel").exception("Report check failed")
