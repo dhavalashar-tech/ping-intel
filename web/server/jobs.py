@@ -6,7 +6,9 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
+from . import settings as S  # noqa: F401  (puts the tools on the path)
 from . import store
+from tools.engine import manager
 
 log = logging.getLogger("ping_intel")
 pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="job")
@@ -16,6 +18,10 @@ class ToolError(Exception):
     """A problem the person can act on. The message is shown as written."""
 
 
+class Held(ToolError, manager.SendBack):
+    """The Engine didn't let the report out: it is redone once before the person is told."""
+
+
 def explain(e: Exception) -> str:
     import anthropic
     from google.auth.exceptions import RefreshError
@@ -23,7 +29,7 @@ def explain(e: Exception) -> str:
     from yt_feedback.youtube import YouTubeError as AY
     if isinstance(e, json.JSONDecodeError):
         return "The AI's answer couldn't be read this time. Please run it again."
-    if isinstance(e, (ToolError, AY, RY, ValueError)):
+    if isinstance(e, (ToolError, manager.SendBack, AY, RY, ValueError)):
         return str(e)
     if isinstance(e, RefreshError):
         return "The channel owner has removed Ping's access, or it expired. Send a new invite link to reconnect."
@@ -44,7 +50,8 @@ def submit(user: dict, tool: str, title: str, limit: int | None, fn: Callable, q
 
     def run():
         try:
-            result, pdf, name = fn(lambda text, frac: store.job_step(jid, text, frac))
+            result, pdf, name = manager.publish(tool, fn, lambda text, frac: store.job_step(jid, text, frac),
+                                                lambda d: store.add_decision(jid, d))
             if result.get("title"):
                 store.job_title(jid, result["title"])
             store.job_done(jid, result, pdf, name)

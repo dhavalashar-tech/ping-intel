@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, job TEXT, email TEXT, tit
   summary TEXT, csv TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS copies (job TEXT PRIMARY KEY, email TEXT, tool TEXT, title TEXT, channel_id TEXT, name TEXT, kind TEXT,
   data BLOB, at REAL, made REAL, drive TEXT DEFAULT '', url TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS decisions (job TEXT, tool TEXT, status TEXT, attempts INTEGER, lines INTEGER, facts INTEGER, corrected INTEGER,
+  removed INTEGER, reviewed INTEGER, why TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, ref TEXT, email TEXT, tool TEXT, amount INTEGER, url TEXT, test INTEGER,
   created REAL, status TEXT DEFAULT 'open', paid REAL, payment_id TEXT DEFAULT '', job TEXT DEFAULT '');
 """
@@ -66,6 +68,7 @@ def cleanup() -> None:
         c.execute("DELETE FROM sessions WHERE expires<?", (now,))
         c.execute("DELETE FROM oauth_states WHERE created<?", (now - 3600,))
         c.execute("DELETE FROM jobs WHERE created<?", (now - S.RETENTION_DAYS * 86400,))
+        c.execute("DELETE FROM decisions WHERE at<?", (now - S.RETENTION_DAYS * 86400,))
         c.execute("DELETE FROM copies WHERE made<?", (now - S.RETENTION_DAYS * 86400,))
 
 
@@ -245,6 +248,18 @@ def job_failed(jid: str, error: str) -> None:
     with db() as c:
         c.execute("UPDATE jobs SET status='failed', error=?, finished=? WHERE id=?", (error[:600], time.time(), jid))
         _give_back(c, jid)
+
+
+def add_decision(jid: str, d: dict) -> None:
+    """What the Engine decided about a report, for the Admin page. No channel name or report text is kept here."""
+    with db() as c:
+        c.execute("INSERT INTO decisions (job,tool,status,attempts,lines,facts,corrected,removed,reviewed,why,at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                  (jid, *(d[k] for k in ("tool", "status", "attempts", "lines", "facts", "corrected", "removed")), int(d["reviewed"]), d["why"][:300], time.time()))
+
+
+def list_decisions(n: int = 30) -> list[dict]:
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM decisions ORDER BY at DESC LIMIT ?", (n,))]
 
 
 def get_job(jid: str) -> dict | None:

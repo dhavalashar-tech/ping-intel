@@ -12,6 +12,7 @@ import json
 import logging
 import re
 
+from tools.engine import manager
 from tools.pitch import organic, report, voice
 
 log = logging.getLogger("ping_intel")
@@ -364,6 +365,8 @@ def _source(data: dict, start, end) -> str:
     if top is not None and not top.empty:
         cols = [c for c in ("title", "format", "published", "views", "averageViewPercentage", "engagement_rate", "subscribersGained", "ad_views", "own_views", "own_pct_viewed") if c in top]
         src["best_ever"] = json.loads(organic.ranked(top)[cols].head(50).to_json(orient="records"))
+    if data.get("comments_sample"):                    # some lines come from comments: the reviewer must see those too
+        src["viewer_comments"] = data["comments_sample"]
     return json.dumps(src, ensure_ascii=False)
 
 
@@ -442,6 +445,7 @@ def settle(ls: list[dict], find, src: str, key: str = "", model=None) -> dict:
     changed = sum(1 for i in range(len(ls)) if text(i) and text(i) != before[i])
     for i in gone:
         ls[i]["box"][ls[i]["key"]] = None
+    manager.record(len(ls), seen, changed, len(gone), reviewed or not ls or not key)
     return {"facts": seen, "corrected": changed, "removed": len(gone), "reviewed": reviewed}
 
 
@@ -449,6 +453,7 @@ def check(data: dict, start, end, key: str = "", model=None) -> dict:
     """The channel report: checked against YouTube Analytics. Changes data in place."""
     f, ls = Facts(data, start, end), lines(data)
     if not ls:
+        manager.record(0)
         return {"facts": 0, "corrected": 0, "removed": 0, "reviewed": True}
     r = settle(ls, lambda x: _problems(x, f), _source(data, start, end) if key else "", key, model)
     _clear(data)

@@ -5,10 +5,11 @@ import json
 import logging
 import re
 
+from tools.engine import manager
 from tools.pitch import verify
 
 from .. import settings as S
-from ..jobs import ToolError
+from ..jobs import Held, ToolError
 from ..settings import env
 
 NOTE = ("Before this report was released, its text was compared with the {what} it came from{extra}. "
@@ -29,7 +30,7 @@ def safely(fn):
         raise
     except Exception:
         logging.getLogger("ping_intel").exception("Report check failed")
-        raise ToolError("This report couldn't be checked, so it was not released. Please run it again.")
+        raise Held("This report couldn't be checked, so it was not released. Please run it again.")
 
 
 def _settle(ls, find, src):
@@ -169,10 +170,12 @@ def match(rec: dict, prompt: str, ours: dict, ours_tx: str, others: list[str]) -
 
 def copies(d: dict) -> None:
     """Reupload Finder: the scores are measured by code. Take out an AI explanation that doesn't fit what was measured."""
+    seen = lost = 0
     for m in d.get("matches", []):
         why, v = [], m["video"]
         if not m.get("explanation"):
             continue
+        seen += 1
         a, b = d["original"].get("duration_s") or 0, v.get("duration_s") or 0
         kind, read = m.get("copy_type"), m.get("transcript") is not None and m.get("transcript_status") == "ok"
         if kind == "full_reupload" and a and b and not .7 <= b / a <= 1.4:
@@ -185,5 +188,7 @@ def copies(d: dict) -> None:
         if said.find([{"box": m, "key": "explanation"}])[0]:
             why.append("it gives a number that wasn't measured")
         if why:
+            lost += 1
             logging.getLogger("ping_intel").info("Reupload verdict removed: %s", why)
             m["copy_type"], m["explanation"] = "unclear", "The AI's description didn't fit the measurements, so it was taken out. Watch the video and decide."
+    manager.record(seen, seen, lost)

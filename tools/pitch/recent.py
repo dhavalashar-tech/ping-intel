@@ -127,6 +127,8 @@ def decode(creds, channel_id, channel_title, df, api_key, model=None, youtube_ap
     data.setdefault("videos", [])
     data.setdefault("takeaways", [])
     data.setdefault("brand_takeaways", [])
-    data["comments_read"] = sum(map(len, _pick(df, comments).values()))
+    read = _pick(df, comments)
+    data["comments_read"] = sum(map(len, read.values()))
+    data["sample"] = [f'{titles[v]}: {c["text"][:200]}' for v, cs in read.items() for c in cs][:150]
     return data
 

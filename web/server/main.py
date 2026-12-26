@@ -532,7 +532,7 @@ def admin(u=Depends(admin_user)):
     store.cleanup()
     return {"keys": S.key_status(), "limits": store.limits(), "access": store.access(), "people": [
         {**p, "role": auth.role_of(p["email"], p["hd"])} for p in store.usage_table()],
-        "payments": store.list_payments(), "cases": store.list_cases(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
+        "payments": store.list_payments(), "cases": store.list_cases(), "decisions": store.list_decisions(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
         "days": S.RETENTION_DAYS, "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
 
 

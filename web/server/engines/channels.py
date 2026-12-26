@@ -16,7 +16,7 @@ from tools.pitch import google_oauth as go
 from tools.pitch import youtube_data as yd
 
 from .. import settings as S
-from ..jobs import ToolError
+from ..jobs import Held, ToolError
 from ..settings import env
 
 CHANNEL_ID = re.compile(r"^UC[\w-]{22}$")
@@ -331,6 +331,7 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
                     say("Reading comments on the latest uploads", .62)
                     r = part("Comment notes on the last 10 uploads", lambda: recent.decode(c, cid, row.get("channel_title") or cid, data["recent"], key, model, env("YOUTUBE_API_KEY") or None))
                     if r:
+                        data["comments_sample"] = r.pop("sample", None)
                         data["recent_decode"] = r
                 if mode == "diagnosis":
                     say("Comparing what works with what is being uploaded", .75)
@@ -367,7 +368,7 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
             again = yd.run_report(c, start.isoformat(), end.isoformat(), "views,estimatedMinutesWatched")
             wrong = verify.numbers_agree(data, again, screen(data, start, end, mode, voices, opts, [])["tiles"], pdf)
             if wrong:
-                raise ToolError(f"This report was not released, because {wrong}. Please run it again.")
+                raise Held(f"This report was not released, because {wrong}. Please run it again.")
         except RefreshError:
             db.set_status(cid, "revoked", "Owner removed access or it expired")
             raise

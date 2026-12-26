@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from web import make_samples as samples  # noqa: E402
 from web.server import auth, main, pay, settings as S, store  # noqa: E402
 from web.server.engines import audience, channels, matcher, reupload  # noqa: E402
+from tools.engine import manager  # noqa: E402
 
 H = {"x-ping-intel": "1"}
 CID = "UC" + "a" * 22
@@ -115,6 +116,7 @@ def fake_run(monkeypatch, fail=False):
 
 
 def test_limit_counts_and_failed_runs_are_free(server, monkeypatch):
+    monkeypatch.setattr(manager, "inspect", lambda *a: [])          # made-up results: the Engine has its own tests
     c = signed_in(server)
     store.set_setting("limits", {"team": {"audience": 2}})
     fake_run(monkeypatch, fail=True)
@@ -396,6 +398,7 @@ def test_fixed_lines_fit_the_channel():
 
 
 def test_rank_checks_have_their_own_limit(server, monkeypatch):
+    monkeypatch.setattr(manager, "inspect", lambda *a: [])          # made-up results: the Engine has its own tests
     monkeypatch.setattr(matcher, "ranks", lambda *a: lambda say: ({"kind": "ranks", "title": "R"}, None, ""))
     monkeypatch.setattr(matcher, "analyse", lambda *a: lambda say: ({"kind": "analysis", "title": "A"}, None, ""))
     store.set_setting("access", {"mode": "open"})
@@ -936,6 +939,7 @@ def creator(server, limit=0):
 
 
 def test_paid_run_opens_once_and_only_after_razorpay_says_paid(server, monkeypatch, razorpay):
+    monkeypatch.setattr(manager, "inspect", lambda *a: [])          # made-up results: the Engine has its own tests
     monkeypatch.setattr(S, "PRICES", {"audience": 250})
     monkeypatch.setattr(audience, "video", lambda *a: lambda say: ({"kind": "x"}, None, ""))
     c, run = creator(server), lambda: c.post("/intel/api/audience/video", json={"url": U}, headers=H)
@@ -960,6 +964,7 @@ def test_paid_run_opens_once_and_only_after_razorpay_says_paid(server, monkeypat
 
 
 def test_failed_paid_run_can_be_used_again(server, monkeypatch, razorpay):
+    monkeypatch.setattr(manager, "inspect", lambda *a: [])          # made-up results: the Engine has its own tests
     monkeypatch.setattr(S, "PRICES", {"audience": 250})
 
     def broken(*a):
@@ -992,6 +997,7 @@ def test_live_keys_do_nothing_without_the_switch(server, monkeypatch):
 
 
 def test_price_list_and_paid_only_items(server, monkeypatch, razorpay):
+    monkeypatch.setattr(manager, "inspect", lambda *a: [])          # made-up results: the Engine has its own tests
     assert S.PRICES == {"audience": 75, "audience_channel": 100, "diagnosis": 250, "pitch": 1000, "pitch_white": 1200}
     assert set(S.PRICES) <= set(S.SOLD)
     monkeypatch.setattr(main, "allowed_channel", lambda u, cid: {"status": "connected", "channel_title": "Ch", "channel_id": cid})
@@ -1023,6 +1029,7 @@ def test_price_list_and_paid_only_items(server, monkeypatch, razorpay):
 
 
 def test_without_razorpay_creators_keep_what_they_had(server, monkeypatch):
+    monkeypatch.setattr(manager, "inspect", lambda *a: [])          # made-up results: the Engine has its own tests
     monkeypatch.setattr(main, "allowed_channel", lambda u, cid: {"status": "connected", "channel_title": "Ch", "channel_id": cid})
     monkeypatch.setattr(channels, "creds", lambda row: None)
     monkeypatch.setattr(audience, "channel", lambda *a: lambda say: ({"kind": "x"}, None, ""))
@@ -1095,3 +1102,82 @@ def test_strong_copy_needs_words_measured_by_code():
     assert band(metadata=75, thumbnail=55, ai_likelihood=85) == ("possible", True)                  # nothing to compare
     assert band(metadata=60, thumbnail=30, transcript=5, transcript_ai=90) == ("possible", True)    # only the AI sees it
     assert band(metadata=60, thumbnail=30, transcript=90, transcript_ai=90) == ("strong", False)
+
+
+# ---------- the Engine: the manager every report must pass ----------
+def sample(name):
+    return json.loads((S.WEB / "static/samples" / f"{name}.json").read_text())
+
+
+CLEAN = {"checks": 1, "lines": 20, "facts": 50, "corrected": 0, "removed": 0, "reviewed": True}
+
+
+def test_engine_passes_good_reports_and_stops_bad_ones():
+    good = {n: sample(n) for n in ("audience", "diagnosis", "pitch", "reupload", "matcher")}
+    for n, r in good.items():
+        assert manager.inspect(r, None, CLEAN) == [], n
+        assert "its text was never checked" in manager.inspect(r, None, {**CLEAN, "checks": 0}), n
+    assert manager.inspect({"kind": "x"}, None, CLEAN) and manager.inspect({"kind": "video"}, None, CLEAN) == ["parts of it were missing"]
+    assert "the PDF could not be read" in manager.inspect(good["pitch"], b"not a pdf", CLEAN)
+
+    def broken(name, change):
+        r = sample(name)
+        change(r)
+        return " ".join(manager.inspect(r, None, CLEAN))
+    assert "could not be found" in broken("audience", lambda r: r["report"]["themes"][0].update(example_ids=["c99999"]))
+    assert "no comment behind it" in broken("audience", lambda r: r["report"]["themes"][0].update(example_ids=[]))
+    assert "did not add up" in broken("audience", lambda r: r["report"]["sentiment"].update(positive_pct=99, negative_pct=50))
+    assert "more comments than were read" in broken("audience", lambda r: r["report"]["themes"][0].update(mentions=10 ** 6))
+    assert "summary is missing" in broken("diagnosis", lambda r: r.update(summary=[]))
+    assert "strong without" in broken("reupload", lambda r: r["matches"][0].update(band="strong", transcript=5))
+    assert "another creator" in broken("matcher", lambda r: next(iter(r["recs"].values())).update(flagged=["Someone"]))
+
+
+def test_engine_sends_back_once_then_holds():
+    log, tries = [], []
+
+    def tool(*outcomes):
+        tries.clear()
+
+        def make(say):
+            tries.append(1)
+            o = outcomes[len(tries) - 1]
+            if isinstance(o, Exception):
+                raise o
+            r = sample("audience")
+            manager.record(*o)
+            return r, None, "f"
+        return make
+    say = lambda *a: None  # noqa: E731
+    r, _, _ = manager.publish("audience", tool((10, 30, 1, 1)), say, log.append)
+    assert r["engine"]["attempts"] == 1 and log[-1]["status"] == "published" and log[-1]["facts"] == 30
+    r, _, _ = manager.publish("audience", tool(manager.SendBack("Numbers changed."), (10, 30, 0, 0)), say, log.append)
+    assert r["engine"]["attempts"] == 2                                            # redone, and fine the second time
+    r, _, _ = manager.publish("audience", tool((10, 30, 0, 8), (10, 30, 0, 8)), say, log.append)
+    assert len(tries) == 2 and any("taken out" in x for x in r["engine"]["limits"])  # still thin: published, but it says so
+    with pytest.raises(manager.SendBack, match="Numbers changed"):
+        manager.publish("audience", tool(*[manager.SendBack("Numbers changed.")] * 2), say, log.append)
+    assert log[-1]["status"] == "held" and len(tries) == 2
+    with pytest.raises(ValueError):                                                # a wrong link isn't redone
+        manager.publish("audience", tool(ValueError("bad link")), say, log.append)
+    assert len(tries) == 1
+
+
+def test_engine_says_when_there_are_too_few_comments():
+    r = {**sample("audience"), "comments_read": 7}
+    assert "Only 7 comments" in manager.limits(r, CLEAN)[0]
+    assert manager.limits({**r, "comments_read": 400}, CLEAN) == []
+
+
+def test_held_report_costs_nothing_and_admin_sees_why(server, monkeypatch):
+    bad = sample("audience")
+    bad["report"]["themes"][0]["example_ids"] = ["c99999"]
+    monkeypatch.setattr(audience, "video", lambda *a: lambda say: (manager.record(5), (json.loads(json.dumps(bad)), None, ""))[1])
+    c = signed_in(server)
+    before = c.get("/intel/api/me").json()["usage"]["audience"]["used"]
+    j = finish(c, c.post("/intel/api/audience/video", json={"url": U}, headers=H))
+    assert j["status"] == "failed" and "Engine held this report back" in j["error"]
+    assert c.get("/intel/api/me").json()["usage"]["audience"]["used"] == before
+    signed_in(c, "boss@pingnetwork.in")
+    d = c.get("/intel/api/admin").json()["decisions"][0]
+    assert d["status"] == "held" and d["attempts"] == 2 and "could not be found" in d["why"]
