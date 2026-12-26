@@ -462,8 +462,9 @@ const RENDER = {
       const p = d.profile;
       return [h('p.lead', null, p.headline), h('div.cols', null, h('div.stack', null, h('p', null, p.summary), h('p', null, p.audience_snapshot)), h('div.stack', null, h('h3', null, `Mood across ${d.videos_read} videos and ${num(d.comments_read)} comments`), mood(p.sentiment), h('p', null, p.sentiment.mood))),
         block('What the audience cares about', topics(p.interests, q)),
-        block('Brands that would suit this audience', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Category', 'Fit', 'Why'].map(x => h('th', null, x)))), h('tbody', null, p.brand_fit.map(b => h('tr', null, h('td', null, h('b', null, b.category)), h('td', null, b.fit), h('td', null, b.why))))))),
-        h('p.soft.small', null, 'The PDF has the full profile, including video moods, past sponsors and the sponsor pitch.')];
+        block('Brands that could suit your channel', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Category', 'Fit', 'Why'].map(x => h('th', null, x)))), h('tbody', null, p.brand_fit.map(b => h('tr', null, h('td', null, h('b', null, b.category)), h('td', null, b.fit), h('td', null, b.why))))))),
+        h('p.soft.small', null, 'The PDF has the full guide, with video moods, past sponsors and your next steps.'),
+        h('div.note', null, h('b', null, 'Want Ping to pitch you to brands?'), h('p', null, 'Join Kaaching, Ping\'s place for creators and brand deals.'), h('a.btn.go', { href: 'https://kaaching.pingnetwork.in/', target: '_blank', rel: 'noopener' }, 'Join Kaaching'))];
     }
     const r = d.report;
     const n = r.numbers, tile = (v, t, more) => h('div', null, fig(num(v), t), h('div.small.soft', null, more)), of = (k, w) => `${num(n[k])} ${w}${n[k] === 1 ? '' : 's'}`;

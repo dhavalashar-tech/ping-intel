@@ -179,7 +179,7 @@ def written(kind: str, r: dict) -> list[str]:
         out.append(r["report"]["sentiment"].get("mood"))
         out = [x for x in out if x != f"What viewers say about {r['video']['title']}"]
     elif kind == "channel":
-        take(r["profile"], "headline", "summary", "audience_snapshot", "interests.summary", "video_moods.note", "brand_mentions.summary", "brand_fit.why", "sponsor_pitch", "what_works", "next_steps")
+        take(r["profile"], "headline", "summary", "audience_snapshot", "interests.summary", "video_moods.note", "brand_mentions.summary", "brand_fit.why", "what_works", "next_steps")
         take(r["profile"].get("brand_safety"), "notes")
         out = [x for x in out + [r["profile"]["sentiment"].get("mood")] if x != f"Who watches {r['channel']['title']}"]
     elif kind in ("diagnosis", "pitch"):
@@ -339,7 +339,7 @@ def _printed_profile(r: dict) -> list[str]:
         out += [x["brand"], x["evidence"]]
     for x in p["brand_fit"]:
         out += [f"{x['category']} {x['fit']} fit", x["why"], ", ".join(x["example_brands"]), *quote(x["evidence_ids"])]
-    out += [p["sponsor_pitch"], p["brand_safety"]["rating"], *p["brand_safety"]["notes"], *p["what_works"], *p["next_steps"], r.get("counting", "")]
+    out += [p["brand_safety"]["rating"], *p["brand_safety"]["notes"], *p["what_works"], *p["next_steps"], r.get("counting", "")]
     return [y for x in out for y in str(x).split("\n") if _letters(y)]
 
 

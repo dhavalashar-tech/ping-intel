@@ -1,4 +1,4 @@
-"""PDF version of the channel-wide brand-ready audience profile (shares the look of pdf_report)."""
+"""PDF version of the channel-wide audience guide for the creator (shares the look of pdf_report)."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from .channel import channel_stats, gender_label
 from .channel_analyze import ChannelProfile
 from .channel_report import DEVICE, SUBS, WHY_LATEST, country, fmt_duration, leaderboard, video_title
-from .pdf_report import (COVER, DEEP, ACCENT, ACCENT_SOFT, CONTACT_URL, CTA_LABEL, INK, LINE, MUTED, NEG, NEU, POS, SENT_COLOR,
+from .pdf_report import (COVER, DEEP, ACCENT, ACCENT_SOFT, INK, KAACHING_URL, LINE, MUTED, NEG, NEU, POS, SENT_COLOR,
                          WEBSITE_URL, _display_url, _PDF, _quotes, _short, _stat, clean)
 from .youtube import Comment
 
@@ -27,7 +27,7 @@ def _cover(pdf: _PDF, channel: dict, n_videos: int, n_comments: int):
     pdf.set_xy(lm, 31)
     pdf.set_font("body", "B", 8.5)
     pdf.set_text_color(*DEEP)
-    pdf.cell(0, 5, "BRAND-READY AUDIENCE PROFILE", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 5, "YOUR AUDIENCE GUIDE", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(1.5)
     pdf.set_font("body", "B", 20)
     pdf.set_text_color(255, 255, 255)
@@ -243,11 +243,26 @@ def _heading_row(pdf: _PDF, left: str, right: str, right_color):
     pdf.set_xy(x, end)
 
 
+FEW = 30             # the Engine's own limit (tools/engine/manager.py) below which comments can't speak for an audience
+
+
+def views_note(a: dict | None, videos: list[dict]) -> str:
+    """What to know about the big numbers above, only from the numbers themselves."""
+    t = (a or {}).get("totals") or {}
+    if not t.get("views"):
+        return ""
+    each, avg = t["watch_hours"] * 3600 / t["views"], channel_stats(videos).get("avg_views_per_video", 0)
+    out = f"These views are for the whole channel, older videos included, and views from ads may be among them. Your {len(videos)} latest videos have {avg:,} views each on average."
+    if t.get("avg_view_duration_s") and each < .7 * t["avg_view_duration_s"]:
+        out += f" Watch hours shared out over all views give about {each:.0f} seconds, less than the average view time above: YouTube may count views of Shorts differently for the two."
+    return out
+
+
 def render_channel_pdf(channel: dict, videos: list[dict], profile: ChannelProfile, lookup: dict[str, Comment],
                        analytics: dict | None = None, usage: dict | None = None, counting: str = "") -> bytes:
     title = clean(channel.get("title", "")) or "YouTube channel"
     pdf = _PDF(title)
-    pdf.set_title(f"Brand-ready audience profile: {title}")
+    pdf.set_title(f"Audience guide: {title}")
     pdf.set_author("Ping Audience Voice")
     pdf.add_page()
     _cover(pdf, {**channel, "niche": f"{profile.niche} ({profile.content_language})"}, len(videos), len(lookup))
@@ -262,10 +277,15 @@ def render_channel_pdf(channel: dict, videos: list[dict], profile: ChannelProfil
                  (f"{round(100 * s.positive_pct / tot)}%", "positive comments")])
     _callout(pdf, profile.headline)
     pdf.para(profile.summary, 10)
+    if len(lookup) < FEW:
+        pdf.ln(1.5)
+        pdf.para(f"Only {len(lookup)} comments were found on these videos. That is too few to speak for your whole audience, so take what is said about comments as a first hint.", 9, NEG, h=4.8)
 
     pdf.h2("Audience snapshot")
     pdf.para(profile.audience_snapshot, 10)
     _analytics(pdf, analytics)
+    if note := views_note(analytics, videos):
+        pdf.para(note, 8.6, MUTED, h=4.4)
     _sentiment(pdf, profile)
     _videos(pdf, videos, profile)
 
@@ -299,7 +319,7 @@ def render_channel_pdf(channel: dict, videos: list[dict], profile: ChannelProfil
         pdf.para(x.evidence, 9.5)
         pdf.ln(1)
 
-    pdf.h2("Brand fit: who should sponsor this channel")
+    pdf.h2("Brands that could suit your channel")
     fit_col = {"strong": POS, "good": ACCENT, "possible": MUTED}
     for f in profile.brand_fit:
         _heading_row(pdf, f.category, f"{f.fit} fit", fit_col.get(f.fit, MUTED))
@@ -309,19 +329,14 @@ def render_channel_pdf(channel: dict, videos: list[dict], profile: ChannelProfil
         _quotes(pdf, f.evidence_ids, lookup, 1)
         pdf.ln(2)
 
-    if pdf.get_y() > pdf.h - 75:  # keep the heading with its pitch box
-        pdf.add_page()
-    pdf.h2("Ready-to-send sponsor pitch")
-    _callout(pdf, profile.sponsor_pitch, size=10, bold=False)
-
-    pdf.h2(f"Brand safety: {profile.brand_safety.rating}")
+    pdf.h2(f"What a brand may look at first: {profile.brand_safety.rating}")
     _numbered(pdf, profile.brand_safety.notes or ["No concerns found in the comments."])
-    pdf.h2("What works on this channel")
+    pdf.h2("What works on your channel")
     _numbered(pdf, profile.what_works)
-    pdf.h2("Next steps to win brand deals")
+    pdf.h2("Your next steps")
     _numbered(pdf, profile.next_steps)
 
-    # ---- contact box (Ping Network) ----
+    # ---- the way to brands: Kaaching ----
     if pdf.get_y() > pdf.h - 60:
         pdf.add_page()
     pdf.ln(6)
@@ -333,23 +348,23 @@ def render_channel_pdf(channel: dict, videos: list[dict], profile: ChannelProfil
     pdf.set_xy(pdf.l_margin + 6, y0 + 4.5)
     pdf.set_font("body", "B", 11)
     pdf.set_text_color(*INK)
-    pdf.cell(pdf.cw - 50, 6, "Want Ping Network to pitch you to brands?")
+    pdf.cell(pdf.cw - 50, 6, "Want Ping to pitch you to brands?")
     pdf.set_xy(pdf.l_margin + 6, y0 + 11.5)
     pdf.set_font("body", "", 9.5)
     pdf.set_text_color(*MUTED)
-    lead = "Join the Ping Network:  "
+    lead = "Join Kaaching:  "
     pdf.cell(pdf.get_string_width(lead), 6, lead)
     pdf.set_text_color(*ACCENT)
     pdf.set_font("body", "B", 9.5)
-    contact = _display_url(CONTACT_URL)
-    pdf.cell(pdf.get_string_width(contact), 6, contact, link=CONTACT_URL)
+    contact = _display_url(KAACHING_URL)
+    pdf.cell(pdf.get_string_width(contact), 6, contact, link=KAACHING_URL)
     bx = pdf.w - pdf.r_margin - 45
     pdf.set_fill_color(*ACCENT)
     pdf.rect(bx, y0 + 7, 40, 10, style="F", round_corners=True, corner_radius=2)
     pdf.set_xy(bx, y0 + 7)
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("body", "B", 9)
-    pdf.cell(40, 10, CTA_LABEL, align="C", link=CONTACT_URL)
+    pdf.cell(40, 10, "Join Kaaching", align="C", link=KAACHING_URL)
     pdf.set_y(y0 + 30)
 
     note = (f"How this profile was made: the channel's {len(videos)} latest public videos and their {len(lookup):,} "

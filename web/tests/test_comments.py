@@ -893,20 +893,54 @@ def test_profile_loses_nothing_in_any_script(monkeypatch, no_google, lang):
     tip, word = TIPS[lang]
 
     def change(p, cs):
-        p["headline"], p["summary"], p["sponsor_pitch"] = tip, f"{tip} 12% {tip}", f"Hello, {tip}"
+        p["headline"], p["summary"], p["audience_snapshot"] = tip, f"{tip} 12% {tip}", f"Hello, {tip}"
         p["interests"][0]["summary"] = p["what_works"][0] = tip
         cs[int(p["interests"][0]["example_ids"][0][1:]) - 1].text = f"Nice! {tip}"
     assert profile(monkeypatch, change)[1]
-    for k in ("headline", "sponsor_pitch"):
+    for k in ("headline", "audience_snapshot"):
         with pytest.raises(manager.SendBack, match="does not say the same"):
             profile(monkeypatch, change, draw=lambda p: p.model_copy(update={k: getattr(p, k).replace(word, "", 1)}))
 
 
-@pytest.mark.parametrize("change", [lambda p: setattr(p.interests[0], "share_pct", 7), lambda p: setattr(p, "next_steps", p.next_steps[1:]), lambda p: setattr(p.brand_fit[0], "fit", "possible" if p.brand_fit[0].fit != "possible" else "good"),
+@pytest.mark.parametrize("change", [lambda p: setattr(p.interests[0], "share_pct", 7), lambda p: setattr(p, "next_steps", p.next_steps[1:]), lambda p: setattr(p.brand_fit[0], "fit", "strong"),
                                     lambda p: (setattr(p.sentiment, "positive_pct", 3), setattr(p.sentiment, "neutral_pct", 97)), lambda p: setattr(p, "interests", p.interests[1:]), lambda p: setattr(p, "audience_snapshot", "")])
 def test_profile_with_a_changed_pdf_is_held(monkeypatch, no_google, change):
     with pytest.raises(manager.SendBack, match="does not say the same"):
         profile(monkeypatch, draw=lambda p: (change(p), p)[1])
+
+
+def test_profile_is_a_guide_for_the_creator_with_a_way_to_kaaching(monkeypatch, no_google):
+    import io
+
+    from pypdf import PdfReader
+
+    def change(p, cs):
+        p["what_works"] = ["Budget phones (v2) lead, and v1 got 71 likes.", "It has engagement_pct 3.53 and 2514319 views in 2026."]
+        p["interests"][0]["share_pct"], p["interests"][1]["share_pct"] = 1, 99
+        p["brand_fit"][0]["fit"] = "strong"
+    r, pdf, _ = profile(monkeypatch, change)
+    p, n = r["profile"], r["comments_read"]
+    assert n < manager.FEW_COMMENTS and {x["fit"] for x in p["brand_fit"]} == {"possible"}                      # so few comments make nothing "strong"
+    assert [x["share_pct"] for x in p["interests"]] == sorted((x["share_pct"] for x in p["interests"]), reverse=True)
+    assert p["what_works"][0].startswith("Budget phones lead, and “") and p["what_works"][1] == "It has engagement 3.53% and 2,514,319 views in 2026." and p["sponsor_pitch"] == ""
+    doc = PdfReader(io.BytesIO(pdf))
+    text = " ".join(" ".join(x.extract_text() for x in doc.pages).split())
+    assert "YOUR AUDIENCE GUIDE" in text and "Join Kaaching" in text and f"Only {n} comments were found" in text and "whole channel, older videos included" in text
+    assert not any(x in text.lower() for x in ("brand-ready", "ready-to-send", "who should sponsor"))
+    links = [a.get_object()["/A"]["/URI"] for x in doc.pages for a in x.get("/Annots", []) if "/URI" in a.get_object().get("/A", {})]
+    assert "https://kaaching.pingnetwork.in/" in links
+
+
+def test_profile_codes_become_words_and_nothing_else_changes():
+    v = [{"title": "Paneer Puff | Quick #shorts"}, {"title": "Soup"}]
+    f = lambda t: audience.readable(t, v)  # noqa: E731
+    assert f("Puff (v1, v2) wins") == "Puff wins" and f("in v1 descriptions") == "in “Paneer Puff” descriptions" and f("v9 stays, MP4v2 too") == "v9 stays, MP4v2 too"
+    assert f("12,345 and 2026 and 0.12345 and https://x.y/123456") == "12,345 and 2026 and 0.12345 and https://x.y/123456"
+    assert f({"video": "v2", "evidence": "seen in v2", "example_ids": ["c10000"]}) == {"video": "v2", "evidence": "seen in “Soup”", "example_ids": ["c10000"]}
+
+
+def test_general_is_never_a_topic_name():
+    assert C._subject("general") == C._subject("general praise") == C._subject("overall") == "video"
 
 
 # ---------- lines that a PDF library made invisible ----------
@@ -954,7 +988,7 @@ AD = {**{f"Take this ad away, number {n}": [("ads", "complaint")] for n in range
 
 def test_real_2_a_few_complaints_do_not_become_a_video_or_the_headline():
     rep, _, m = make(said_by(AD), labelled(AD), sec=knows(AD))
-    assert rep["opportunities"] == [] and rep["headline"].startswith("Praised most often: Video (60") and "Your viewers' biggest need: Ads (6" in rep["summary"]      # 6 of 254 is said, not shouted
+    assert rep["opportunities"] == [] and rep["headline"].startswith("Praised most often: The video as a whole (60") and "Your viewers' biggest need: Ads (6" in rep["summary"]      # 6 of 254 is said, not shouted
     assert rep["complaints"][0]["text"] == "Ads" and any("Fix ads" in x for x in rep["action_items"])
 
 

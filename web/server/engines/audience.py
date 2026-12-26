@@ -92,6 +92,24 @@ def channel_payload(ch: dict, videos: list, profile, lookup: dict, n: int) -> di
             "videos_read": len(videos), "quotes": cited(lookup, profile.interests, profile.brand_mentions, profile.brand_fit)}
 
 
+def readable(p, videos: list[dict]):
+    """The AI's working codes as words: "(v18)" goes, "v1" becomes the video's title, "engagement_pct 3.53" a percentage, 2514319 gets its commas."""
+    if isinstance(p, dict):
+        return {k: v if k in ("video", "example_ids", "evidence_ids") else readable(v, videos) for k, v in p.items()}
+    if isinstance(p, list):
+        return [readable(x, videos) for x in p]
+    if not isinstance(p, str):
+        return p
+
+    def title(m):
+        n = int(m[1])
+        return f"“{re.split(r'[|#]', videos[n - 1]['title'])[0].strip()[:60]}”" if 1 <= n <= len(videos) else m[0]
+    p = re.sub(r"\s*\((?:videos?\s+)?v\d+(?:\s*(?:,|and|&)\s*v\d+)*\)", "", p)
+    p = re.sub(r"\bv(\d{1,2})\b", title, p)
+    p = re.sub(r"\bengagement_pct\b\s*(?:of|is|:|=)?\s*(\d+(?:\.\d+)?)%?", r"engagement \1%", p).replace("engagement_pct", "engagement")
+    return re.sub(r"(?<![\d.,/#=_-])\d{5,}(?![\d.,/_-]*\d)", lambda m: f"{int(m[0]):,}", p)
+
+
 def counted_profile(p: dict, lookup: dict, seed: str, usage: dict | None = None) -> dict:
     """The mood and the share of each interest, counted over the comments instead of estimated. Without a count there is no report."""
     names = {f"t{n}": f"{x['name']}: {x['summary']}" for n, x in enumerate(p["interests"], 1)}
@@ -102,6 +120,11 @@ def counted_profile(p: dict, lookup: dict, seed: str, usage: dict | None = None)
     p["sentiment"].update(t["mood"])
     for n, x in enumerate(p["interests"], 1):
         x["share_pct"] = t["shares"][f"t{n}"]
+    p["interests"].sort(key=lambda x: -x["share_pct"])       # biggest first, now that they are counted
+    if len(lookup) < manager.FEW_COMMENTS:
+        for x in p["brand_fit"]:
+            x["fit"] = "possible"                            # a handful of comments can't make a brand a strong fit
+    p["sponsor_pitch"] = ""
     return {k: v for k, v in t.items() if k not in ("moods", "shares")}
 
 
@@ -125,6 +148,7 @@ def channel(creds, language: str):
             progress=lambda i, n, t: say(f"Collecting comments, video {i} of {n}", .15 + .3 * i / n),
             wait=lambda f: (say("Claude is reading the comments (1 to 3 minutes)", .5), f())[1])
         lookup = {k: youtube.Comment(**v) for k, v in res["lookup"].items()}
+        res["profile"] = readable(res["profile"], res["videos"])
         say("Counting moods and interests over the comments", .7)
         usage: dict = {}
         tally = check.safely(lambda: counted_profile(res["profile"], lookup, res["channel"]["id"] if "id" in res["channel"] else res["channel"]["title"], usage))

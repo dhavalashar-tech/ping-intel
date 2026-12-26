@@ -116,7 +116,7 @@ CHOOSE = """You help make a report for a YouTube creator. Code writes the counts
    Add "how": ONE sentence in {language}, at most 25 words, that tells the creator exactly what to do, using the details these commenters give (what broke, which ingredient,
    which unit). Not "address the feedback" but "Fry one batch with atta and say how the dough and the crispness change."
 3. "summary": 2 or 3 short sentences in {language}, to the creator as "you", like a colleague who read every comment: what they enjoyed, what they struggle with, what to do
-   first. Specific, warm, no report language ("overall", "sentiment", "engagement").
+   first. Each sentence must make sense when another one is taken out, so never begin with "Others", "They also" or "But". Specific, warm, no report language ("overall", "sentiment", "engagement").
 4. "opportunities": for each card marked "video": one of its "formats", a "title" and a "hook" in {language}. The title is one a viewer who wrote these comments would click:
    plain, true, at most 70 letters, built on their own words, no shouting. The hook is the first spoken sentence, at most 25 words, that names their problem or question.
 In every text you write, don't mention views, engagement, subscribers, watch time or income at all, and never write how many people or comments: no digits, no number words, no "most", "many", "everyone". Code prints the counts. Never promise or predict
@@ -247,7 +247,7 @@ def _subject(t: str) -> str:
         w.pop()
     while w and w[0] in NOT_A_TOPIC | SMALL:
         w.pop(0)
-    return " ".join(w) or ("video" if str(t).strip() else "")
+    return "video" if " ".join(w) in ("general", "overall", "everything", "general video", "general recipe") else " ".join(w) or ("video" if str(t).strip() else "")
 
 
 SWAP = {"replacement", "replacements", "replace", "substitute", "substitutes", "substitution", "alternative", "alternatives"}
@@ -982,6 +982,8 @@ def render(m: dict) -> dict:
     def name(t):
         if t == FAILED or t.startswith(FAILED + IN_IT):
             return say("failed") + (f": {name(t.split(IN_IT, 1)[1])}" if IN_IT in t else "")
+        if lang == "English" and t in ("video", "videos", "content"):
+            return "The video as a whole"
         return (x := m["names"].get(t) or t)[:1].upper() + x[1:]
 
     def count(c, t):

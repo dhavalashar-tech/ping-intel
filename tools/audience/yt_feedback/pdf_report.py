@@ -21,6 +21,7 @@ WEBSITE_URL = os.getenv("PING_WEBSITE_URL", "https://mcn.pingnetwork.in/")
 CONTACT_URL = os.getenv("PING_CONTACT_URL", "https://mcn.pingnetwork.in/contact/")
 BRAND = "Ping Audience Voice"
 CTA_LABEL = "Join the network"
+KAACHING_URL = os.getenv("PING_KAACHING_URL", "https://kaaching.pingnetwork.in/")
 
 # Palette (RGB)
 INK = (24, 32, 44)

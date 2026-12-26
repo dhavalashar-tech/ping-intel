@@ -125,7 +125,7 @@ def channel_notes(p: dict, channel: dict, videos: list, analytics: dict, lookup:
         p[k] = keep
     for x in p["brand_mentions"]:                                         # how often: counted, by the brand's own name
         x["mentions"] = max(len(x["example_ids"]), sum(claims.has(c.text, x["brand"]) for c in lookup.values()))
-    ls = _slots(p, "headline", "summary", "audience_snapshot", "interests.summary", "video_moods.note", "brand_mentions.summary", "brand_fit.why", "sponsor_pitch", "what_works", "next_steps") + _slots(p["sentiment"], "mood") + _slots(p["brand_safety"], "notes")
+    ls = _slots(p, "headline", "summary", "audience_snapshot", "interests.summary", "video_moods.note", "brand_mentions.summary", "brand_fit.why", "what_works", "next_steps") + _slots(p["sentiment"], "mood") + _slots(p["brand_safety"], "notes")
     own = [v for k, v in p["sentiment"].items() if k != "mood"] + [x["share_pct"] for x in p["interests"]] + [x["mentions"] for x in p["brand_mentions"]] + [len(lookup), len(videos)]
     src = json.dumps({"channel": channel, "videos": [{"ref": f"v{i}", **v} for i, v in enumerate(videos, 1)], "analytics": analytics, "counts_in_this_report": own}, ensure_ascii=False, default=str) + "\nCOMMENTS\n" + _comments(lookup)
     r = _settle(ls, verify.Said(src, own, json.dumps(analytics, default=str)).find, src + "\nQUOTED COMMENTS\n" + _with_ids(ls, "example_ids"))
