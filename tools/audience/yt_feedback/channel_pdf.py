@@ -1,7 +1,7 @@
 """PDF version of the channel-wide brand-ready audience profile (shares the look of pdf_report)."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .channel import channel_stats, gender_label
 from .channel_analyze import ChannelProfile
@@ -37,7 +37,7 @@ def _cover(pdf: _PDF, channel: dict, n_videos: int, n_comments: int):
     pdf.set_text_color(*DEEP)
     bits = [clean(channel.get("handle", "")), clean(channel.get("niche", "")), clean(channel.get("contact_email", "")),
             f"{n_comments:,} comments read from the {n_videos} latest videos",
-            "report " + datetime.now(timezone.utc).strftime("%d %b %Y")]
+            "report " + datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y")]
     pdf.multi_cell(0, 5, "  ·  ".join(b for b in bits if b), new_x="LMARGIN", new_y="NEXT", align="L")
     bottom = pdf.get_y() + 9
     pdf.set_fill_color(255, 255, 255)

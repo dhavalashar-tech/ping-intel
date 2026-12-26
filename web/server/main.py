@@ -557,6 +557,16 @@ def test_keys(u=Depends(admin_user)):
             out["anthropic"] = "Key not accepted"
         except anthropic.APIError:
             out["anthropic"] = "Couldn't reach Claude"
+    if S.env("GEMINI_API_KEY"):
+        from reupload_finder.gemini import GeminiError
+        from tools.engine import ai
+        try:
+            ai.gemini('Return ONLY this JSON: {"ok": true}')
+            out["gemini"] = "Working"
+        except GeminiError as e:                             # Google's own words: a used-up limit, a wrong key, an unknown model
+            out["gemini"] = str(e).replace(S.env("GEMINI_API_KEY"), "(key)")[:220]
+        except Exception:
+            out["gemini"] = "Couldn't reach Gemini"
     if S.RAZORPAY_KEY_ID or S.RAZORPAY_KEY_SECRET:
         try:
             if not pay.ready():

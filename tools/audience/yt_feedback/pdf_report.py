@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -330,7 +330,7 @@ def _cover(pdf: _PDF, video: dict, title: str):
         bits.append(f"{int(video['views']):,} views")
     if video.get("published_at"):
         bits.append("published " + str(video["published_at"])[:10])
-    bits.append("report " + datetime.now(timezone.utc).strftime("%d %b %Y"))
+    bits.append("report " + datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y"))
     pdf.multi_cell(0, 5, "  ·  ".join(b for b in bits if b), new_x="LMARGIN", new_y="NEXT", align="L")
     band_bottom = pdf.get_y() + 9
     pdf.set_fill_color(255, 255, 255)

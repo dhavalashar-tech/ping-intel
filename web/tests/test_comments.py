@@ -954,7 +954,7 @@ AD = {**{f"Take this ad away, number {n}": [("ads", "complaint")] for n in range
 
 def test_real_2_a_few_complaints_do_not_become_a_video_or_the_headline():
     rep, _, m = make(said_by(AD), labelled(AD), sec=knows(AD))
-    assert rep["opportunities"] == [] and rep["headline"].startswith("Praised most often: Red soup (25") and "Your viewers' biggest need: Ads (6" in rep["summary"]      # 6 of 254 is said, not shouted
+    assert rep["opportunities"] == [] and rep["headline"].startswith("Praised most often: Video (60") and "Your viewers' biggest need: Ads (6" in rep["summary"]      # 6 of 254 is said, not shouted
     assert rep["complaints"][0]["text"] == "Ads" and any("Fix ads" in x for x in rep["action_items"])
 
 
@@ -969,6 +969,73 @@ def test_real_2_strong_demand_needs_a_real_share_of_the_comments():
     assert o["share_of_top"] == 100 and o["strength"] == "Medium"
     few = {**dict(list(few.items())[:6]), **{f"Hello from town {n}": [] for n in range(500)}}
     assert make(said_by(few), labelled(few), sec=knows(few))[0]["opportunities"][0]["strength"] == "Smaller"
+
+
+SWAPS = {**{f"Can we avoid maida and use atta, number {n}": [("maida replacement", "question")] for n in range(3)}, **{f"Can I use atta instead of maida, number {n}": [("atta instead of maida", "question")] for n in range(2)},
+         "Please make it with jaggery and wheat": [("jaggery wheat version", "request")], **{f"How many grams, number {n}": [("gram measurements", "request")] for n in range(4)},
+         "Where were you all these days": [("creator absence", "question")], "Kahan thi aap": [("creator absence", "question")], "Show your face sis": [("creator face", "request")],
+         **{f"It broke in the oil, number {n}": [("broke in the oil", "failed")] for n in range(3)}, "Total failure": [("recipe result", "failed")], **{f"Lovely result, number {n}": [("recipe result", "praise")] for n in range(20)}}
+
+
+def regroups(first=(), join=(), out=()):
+    """The grouping AI: what it merges first, then what it joins and takes out when it looks again."""
+    def f(p):
+        if "names of topics" in p:
+            ids = {x["topic"]: x["id"] for x in (json.loads(y) for y in p.splitlines() if y.startswith('{"id"'))}
+            return {"groups": [{"name": name, "ids": [ids[t] for t in ts if t in ids]} for name, ts in first]}
+        if p.startswith("These are groups of topics"):
+            g = [json.loads(y) for y in p.splitlines() if y.startswith('{"id"')]
+            gid, mid = {x["name"]: x["id"] for x in g}, {t["topic"]: t["id"] for x in g for t in x["holds"]}
+            return {"join": [[gid[n] for n in ns if n in gid] for ns in join], "out": [mid[t] for t in out if t in mid]}
+        return labelled(SWAPS)(p)
+    return f
+
+
+def needs_of(ask):
+    m = make(said_by(SWAPS), ask, sec=knows(SWAPS))[2]
+    return {c["topic"]: c["n"] for c in m["ledger"].needs}, m
+
+
+def test_real_3_one_need_under_two_names_is_joined_by_code_alone():
+    n, _ = needs_of(labelled(SWAPS))                         # an AI that groups nothing
+    assert n["maida replacement"] == 5 and "atta instead of maida" not in n
+    assert C._same("maida substitute") == C._same("atta instead of maida") == C._same("without maida") != C._same("ghee replacement")
+    assert C._same("sugar amount") == C._same("sugar quantity") != C._same("gram measurements") and C._same("maida") != C._same("maida replacement")
+
+
+def test_real_3_the_second_look_joins_and_separates():
+    ask = regroups(first=[("creator absence", ["creator absence", "creator face"])], join=[["maida replacement", "jaggery wheat version"]], out=["creator face"])
+    n, m = needs_of(ask)
+    assert n["maida replacement"] == 6 and n["gram measurements"] == 4 and n["creator absence"] == 2 and n["creator face"] == 1
+    assert max(n, key=n.get) == "maida replacement"
+
+
+@pytest.mark.parametrize("bad", [None, [], {"join": "all", "out": 5}, {"join": [["g1", "g99"], [1, 2], "g1"], "out": ["m999", None]}, {"join": None, "out": None}])
+def test_real_3_a_useless_second_look_changes_nothing(bad):
+    f = lambda p: bad if p.startswith("These are groups of topics") else labelled(SWAPS)(p)  # noqa: E731
+    assert needs_of(f)[0] == needs_of(labelled(SWAPS))[0]
+
+
+def test_real_4_failed_tries_say_what_went_wrong_and_never_borrow_a_praised_topic():
+    ask = regroups(first=[("recipe result", ["recipe result", "broke in the oil"])])       # an AI that would put them together
+    rep, _, m = make(said_by(SWAPS), regroups(), sec=knows(SWAPS))
+    assert rep["complaints"][0]["status"] == "What went wrong: Broke in the oil (3 comments from 3 commenters); not said in 1."
+    labels = {i: x for i, x in m["ledger"].labels.items()}
+    to, ok = C.group_topics(labels, ask)
+    assert to["recipe result"] == "recipe result" and "broke in the oil" not in to and C.FAILED + C.IN_IT + "broke in the oil" in to
+
+
+def test_real_5_the_key_test_really_asks_gemini(server, monkeypatch):  # noqa: F811
+    from reupload_finder import gemini as g
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-key")
+    monkeypatch.setattr(ai, "gemini", lambda p, usage=None: {"ok": True})
+    monkeypatch.delenv("YOUTUBE_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from web.server import main
+    assert main.test_keys({})["gemini"] == "Working"
+    monkeypatch.setattr(ai, "gemini", lambda p, usage=None: (_ for _ in ()).throw(g.GeminiError("Gemini error 429: limit used up for secret-key")))
+    said = main.test_keys({})["gemini"]
+    assert "limit used up" in said and "secret-key" not in said
 
 
 # ---------- found by the stress test ----------
