@@ -1759,7 +1759,7 @@ def ads_note(data):
 def checked_note(data):
     n = (data.get("checks") or {}).get("facts")
     return ads_note(data) + (f"Before this report was released, {n:,} numbers and video titles in the written advice were compared with YouTube's data. "
-            "The advice itself is written by AI, so use your judgement before a big change.") if n else ""
+            "The advice itself is written by AI, so use your judgement before a big change." if n else "")
 
 
 def _checked(pdf, data):

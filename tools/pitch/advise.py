@@ -66,7 +66,7 @@ def build_lists(lifetime_top, period_videos, recent_df, start, end):
             d = period_videos[_is_short(period_videos["format"]) == want_short]
             tp = [_vid(r) for _, r in organic.ranked(d.sort_values("views", ascending=False)).head(10).iterrows()]
             for r in organic.led(d):
-                ads.setdefault(r["video"], {**_vid(r), "counted": "this period"})
+                ads[r["video"]] = {**_vid(r), "counted": "this period"}
         if recent_df is not None and not recent_df.empty and "format" in recent_df:
             d = recent_df[_is_short(recent_df["format"]) == want_short].copy()
             pub = d["published"].astype(str).str[:10]
