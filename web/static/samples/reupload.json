@@ -169,12 +169,13 @@
    "overlaps": [],
    "copy_type": "translated_or_dubbed",
    "explanation": "Your script translated into Hindi line by line, over a recoloured copy of your thumbnail.",
-   "combined": 84,
-   "band": "strong",
+   "combined": 69,
+   "band": "possible",
    "days_vs_youtube": 6,
    "days_vs_first": 10,
    "ai_likelihood": 75,
-   "transcript_status": "ok"
+   "transcript_status": "ok",
+   "unproven": true
   },
   {
    "video": {
