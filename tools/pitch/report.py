@@ -129,6 +129,11 @@ def _today():
 class Report(FPDF):
     footer_text = ""
 
+    def _render_styled_text_line(self, *a, **k):
+        """fpdf2 2.9 forgets to choose a font again after a line that used a second one (Hindi in an English line), and what follows is invisible."""
+        self.current_font_is_set_on_page = False
+        return super()._render_styled_text_line(*a, **k)
+
     def multi_cell(self, *a, **k):
         k.setdefault("align", "L")          # justified text leaves uneven gaps after bullets
         return super().multi_cell(*a, **k)

@@ -68,8 +68,11 @@ Lo intentaron y no les salió|Muestra en un video o en un comentario fijado qué
 TEXT = {lang: dict(zip(KEYS, [x.strip() for x in t.replace("\n", "|").split("|")])) for lang, t in _T.items()}
 
 # Which actions fit which kind of point, and whether it is a video idea or something to do.
-FITS = {"request": ("steps", "short", "add", "ask"), "question": ("explain", "pin", "ask"), "complaint": ("fix", "ask"), "praise": ("keep",), "failed": ("rescue",)}
-IDEAS = ("steps", "short", "keep")
+FITS = {"request": ("add", "ask"), "question": ("pin", "explain", "ask"), "complaint": ("fix", "ask"), "praise": ("keep",), "failed": ("rescue",)}
+IDEAS = ("keep",)
+# Formats for a content opportunity, and what kind of need each suits.
+FORMATS = {"steps": "Step-by-step video", "short": "Short", "compare": "Side-by-side comparison", "answers": "Q&A video", "mistakes": "What goes wrong, and how to fix it"}
+FORMATS_FOR = {"failed": ("mistakes", "steps", "compare"), "request": ("steps", "short", "compare"), "question": ("answers", "compare", "steps", "short")}
 MEASURES = ("time", "comments", "likes")
 
 

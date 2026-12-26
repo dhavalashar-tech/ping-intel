@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from fpdf import FPDF
@@ -41,8 +43,41 @@ _EMOJI = re.compile(
 )
 
 
+# Fonts for scripts that the two main ones can't draw. Each is loaded only when a report holds such a letter.
+_MORE = [(re.compile(f"[{r}]"), name, f, b) for r, name, f, b in (
+    ("\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufefe", "arabic", "Vazirmatn-Regular.ttf", "Vazirmatn-Bold.ttf"),
+    ("\u0a80-\u0aff", "gujarati", "NotoSansGujarati-Regular.ttf", "NotoSansGujarati-Bold.ttf"), ("\u0b00-\u0b7f", "odia", "NotoSansOriya-Regular.ttf", "NotoSansOriya-Bold.ttf"),
+    ("\u0c00-\u0c7f", "telugu", "NotoSansTelugu-Regular.ttf", "NotoSansTelugu-Bold.ttf"), ("\u0c80-\u0cff", "kannada", "NotoSansKannada-Regular.ttf", "NotoSansKannada-Bold.ttf"),
+    ("\u0d80-\u0dff", "sinhala", "NotoSansSinhala-Regular.ttf", "NotoSansSinhala-Bold.ttf"), ("\u0e00-\u0e7f", "thai", "NotoSansThai-Regular.ttf", "NotoSansThai-Bold.ttf"),
+    ("\u1100-\u11ff\u3130-\u318f\uac00-\ud7af", "hangul", "NanumGothic-Regular.ttf", "NanumGothic-Regular.ttf"),
+    ("\u2e80-\u312f\u3190-\u9fff\uf900-\ufaff\uff00-\uffef", "cjk", "DroidSansFallbackFull.ttf", "DroidSansFallbackFull.ttf"))]
+CANT_PRINT = "This comment uses letters that the PDF can't print."
+
+
+@lru_cache(maxsize=None)
+def _drawable() -> frozenset[int]:
+    from fontTools.ttLib import TTFont
+    return frozenset(c for f in {"DejaVuSans.ttf", "FreeSans.ttf", *(m[2] for m in _MORE)} for c in TTFont(FONTS / f, lazy=True).getBestCmap())
+
+
+def unprintable(text: str) -> str:
+    """The letters in it that no font of the PDF has. The PDF would leave them out without a word."""
+    return "".join(ch for ch in clean(text) if unicodedata.category(ch)[0] in "LMN" and ord(ch) not in _drawable())
+
+
+def _plain_letters(text: str) -> str:
+    """Fancy lettering such as 𝓵𝓸𝓿𝓮 as ordinary letters, when no font has it."""
+    return text if text.isascii() else "".join(ch if ord(ch) in _drawable() else unicodedata.normalize("NFKC", ch) for ch in text)
+
+
+def shown(text: str, n: int = 260) -> str:
+    """A comment as the PDF prints it, or a plain word that it can't."""
+    t = _short(text, n)
+    return CANT_PRINT if unprintable(t) else t
+
+
 def clean(text: str) -> str:
-    text = _EMOJI.sub("", str(text or ""))
+    text = _plain_letters(_EMOJI.sub("", str(text or "")))
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -64,6 +99,7 @@ class _PDF(FPDF):
         self.add_font("indic", "", str(FONTS / "FreeSans.ttf"))
         self.add_font("indic", "B", str(FONTS / "FreeSansBold.ttf"))
         self.set_fallback_fonts(["indic"], exact_match=False)
+        self.more: list[str] = []
         try:
             self.set_text_shaping(True)  # needs uharfbuzz; joins Devanagari/Tamil letters correctly
         except Exception:
@@ -72,6 +108,36 @@ class _PDF(FPDF):
         self.c_margin = 0  # no hidden cell padding: text, numbers, boxes and rules share one left edge
         self.set_auto_page_break(True, margin=22)
         self.alias_nb_pages()
+
+    def normalize_text(self, text):
+        """Every text that is printed passes here: load the font for its script before it is needed."""
+        for letters, name, regular, bold in _MORE:
+            if name not in self.fonts and letters.search(text or ""):
+                self.add_font(name, "", str(FONTS / regular))
+                self.add_font(name, "B", str(FONTS / bold))
+                self.more.append(name)
+                self.set_fallback_fonts([*self.more, "indic"], exact_match=False)
+                if name == "arabic":                         # joined letters must come from one font, so the main ones hand over this script
+                    for f in ("body", "bodyB", "indic", "indicB"):
+                        for c in [c for c in self.fonts[f].cmap if letters.match(chr(c))]:
+                            del self.fonts[f].cmap[c]
+        return super().normalize_text(text)
+
+    def _render_styled_text_line(self, *args, **kwargs):
+        """fpdf2 2.9 forgets to choose a font again after a line that used a second one (Hindi in an English line, say), and what follows is invisible.
+        So the font is chosen anew for every line."""
+        self.current_font_is_set_on_page = False
+        return super()._render_styled_text_line(*args, **kwargs)
+
+    def output(self, *args, **kwargs):
+        """Signs drawn apart from their letter (as in Hindi) carry no letter of their own, and a PDF reader shows their inner number instead. Call them "nothing"."""
+        for font in self.fonts.values():
+            ids = getattr(getattr(font, "subset", None), "_char_id_per_glyph", None)
+            for glyph in [g for g in ids or {} if g is not None and g.unicode == ()]:
+                glyph.unicode = (0x200B,)
+            if ids:
+                font.subset._char_id_per_glyph = dict(ids.items())
+        return super().output(*args, **kwargs)
 
     def logo_width(self, h: float) -> float:
         if LOGO.is_file():
@@ -147,19 +213,24 @@ class _PDF(FPDF):
         self.set_text_color(*color)
         self.multi_cell(0, h, clean(text), new_x="LMARGIN", new_y="NEXT", align="L")
 
-    def quote(self, text: str, likes: int | None = None):
+    def quote(self, text: str, likes: int | None = None, link: str = ""):
         if self.get_y() > self.h - 32:
             self.add_page()                                  # the line beside a quote can't cross a page
-        t = _short(text, 260)
+        t = shown(text)
         if not t:
             return
         x0, y0 = self.get_x(), self.get_y()
         self.set_x(x0 + 4)
         self.set_font("body", "", 8.8)
         self.set_text_color(*MUTED)
-        tail = f"   · {likes:,} likes" if likes else ""
+        tail = f"   · {likes:,} like{'' if likes == 1 else 's'}" if likes else ""
         width = self.w - self.r_margin - (x0 + 4)
-        self.multi_cell(width, 4.6, f"“{t}”{tail}", new_x="LMARGIN", new_y="NEXT", align="L")
+        self.multi_cell(width, 4.6, f"“{t}”{tail}" if t != CANT_PRINT else t + tail, new_x="LMARGIN", new_y="NEXT", align="L")
+        if link:
+            self.set_x(x0 + 4)
+            self.set_font("body", "", 7.6)
+            self.set_text_color(*ACCENT)
+            self.cell(self.get_string_width("Open on YouTube"), 4, "Open on YouTube", link=link, new_x="LMARGIN", new_y="NEXT")
         self.set_draw_color(*LINE)
         self.set_line_width(0.8)
         self.line(x0 + 1, y0 + 0.5, x0 + 1, self.get_y() - 0.5)
@@ -185,11 +256,13 @@ def _stat(pdf: _PDF, x: float, y: float, w: float, value: str, label: str):
     pdf.cell(w - 8, 7, value)
     pdf.set_xy(x + 4, y + 11)
     pdf.set_font("body", "", 7.8)
+    if (wide := pdf.get_string_width(label.upper())) > w - 6:
+        pdf.set_font("body", "", 7.8 * (w - 6) / wide)          # a long label gets smaller letters, so it stays inside its tile
     pdf.set_text_color(*MUTED)
     pdf.cell(w - 8, 5, label.upper())
 
 
-def _items_section(pdf: _PDF, title: str, items: list[Item], lookup: dict[str, Comment], empty: str, counted: int = 0):
+def _items_section(pdf: _PDF, title: str, items: list[Item], lookup: dict[str, Comment], empty: str):
     pdf.h2(title)
     if not items:
         pdf.para(empty, 9.5, MUTED)
@@ -203,11 +276,11 @@ def _items_section(pdf: _PDF, title: str, items: list[Item], lookup: dict[str, C
         pdf.cell(7, 5.2, f"{i}.")
         pdf.set_text_color(*INK)
         pdf.set_font("body", "", 10)
-        mentions = f"  ({it.count})" if counted else f"  (~{it.mentions} mention{'s' if it.mentions != 1 else ''})"
+        mentions = f"  (~{it.mentions} mention{'s' if it.mentions != 1 else ''})"
         pdf.set_xy(pdf.l_margin + 7, y)
         pdf.multi_cell(pdf.cw - 7, 5.2, clean(it.text) + mentions, new_x="LMARGIN", new_y="NEXT", align="L")
         pdf.set_x(pdf.l_margin + 7)
-        _quotes(pdf, it.example_ids, lookup, getattr(it, "show", 1))
+        _quotes(pdf, it.example_ids, lookup, 1)
         pdf.ln(1)
 
 
@@ -225,14 +298,7 @@ def _advice(pdf: _PDF, text: str):
     pdf.set_x(left)
 
 
-def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], usage: dict | None = None) -> bytes:
-    title = clean(video.get("title", "")) or "YouTube video"
-    counted = getattr(report, "counted", 0)
-    pdf = _PDF(title)
-    pdf.set_title(f"Audience Voice report: {title}")
-    pdf.set_author("Ping Audience Voice")
-    pdf.add_page()
-
+def _cover(pdf: _PDF, video: dict, title: str):
     # ---- cover band: logo chip + website on top, then label, title, meta ----
     lm = pdf.l_margin
     pdf.set_fill_color(*COVER)
@@ -271,150 +337,8 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
     pdf.rect(0, band_bottom, pdf.w, 200 - band_bottom + 1, style="F")
     pdf.set_y(band_bottom + 9)
 
-    # ---- key numbers ----
-    s = report.sentiment
-    tot = max(s.positive_pct + s.neutral_pct + s.negative_pct, 1)
-    p = round(100 * s.positive_pct / tot)
-    n = round(100 * s.neutral_pct / tot)
-    g = max(0, 100 - p - n) if s.positive_pct + s.neutral_pct + s.negative_pct else 0
-    gap = 4
-    w = (pdf.cw - 3 * gap) / 4
-    y = pdf.get_y()
-    stats = [
-        (f"{counted or len(lookup):,}", "comments counted" if counted else "comments read"),
-        (f"{p}%", "positive") if p + n + g and (not counted or counted >= 20) else ("Too few", "to give a mood"),
-        (str(len(report.questions)), "open questions"),
-        (str(len(report.requests)), "requests"),
-    ]
-    for i, (v, l) in enumerate(stats):
-        _stat(pdf, pdf.l_margin + i * (w + gap), y, w, v, l)
-    pdf.set_y(y + 25)
-    if not counted:
-        pdf.para("Estimated report: one AI read all comments at once and estimated the shares. Nothing here was counted.", 9, NEG)
-        pdf.ln(2)
 
-    # ---- headline + summary ----
-    y0 = pdf.get_y()
-    pdf.set_font("body", "B", 11.5)
-    lines = pdf.multi_cell(pdf.cw - 10, 6, clean(report.headline), dry_run=True, output="LINES", align="L")
-    y1 = y0 + 8 + 6 * len(lines)
-    pdf.set_fill_color(*ACCENT_SOFT)
-    pdf.rect(pdf.l_margin, y0, pdf.cw, y1 - y0, style="F", round_corners=True, corner_radius=2)
-    pdf.set_fill_color(*ACCENT)
-    pdf.rect(pdf.l_margin, y0, 1.4, y1 - y0, style="F")
-    pdf.set_xy(pdf.l_margin + 5, y0 + 4)
-    pdf.set_font("body", "B", 11.5)
-    pdf.set_text_color(*INK)
-    pdf.multi_cell(pdf.cw - 10, 6, clean(report.headline), new_x="LMARGIN", new_y="NEXT", align="L")
-    pdf.set_y(y1 + 4)
-    for x in report.summary.split("\n"):
-        pdf.para(x, 10)
-
-    # ---- sentiment ----
-    few = counted and counted < 20                 # a share of so few comments says nothing
-    pdf.h2("Overall mood")
-    if not few or s.mood != report.summary:
-        pdf.para(s.mood, 10)
-    pdf.ln(2)
-    x, y, bw = pdf.l_margin, pdf.get_y(), pdf.cw
-    for pct, col in () if few else ((p, POS), (n, NEU), (g, NEG)):
-        if pct:
-            pdf.set_fill_color(*col)
-            pdf.rect(x, y, bw * pct / 100, 6, style="F")
-            x += bw * pct / 100
-    pdf.set_y(y + (0 if few else 9))
-    pdf.set_font("body", "", 8.5)
-    lx = pdf.l_margin
-    for label, pct, col in () if few else (("Positive", p, POS), ("Neutral", n, NEU), ("Negative", g, NEG)):
-        pdf.set_fill_color(*col)
-        pdf.rect(lx, pdf.get_y() + 1.3, 2.6, 2.6, style="F")
-        pdf.set_xy(lx + 4, pdf.get_y())
-        pdf.set_text_color(*MUTED)
-        txt = f"{label} {pct}%"
-        pdf.cell(pdf.get_string_width(txt) + 8, 5, txt)
-        lx = pdf.get_x()
-    pdf.ln(0 if few else 7)
-
-    # ---- themes ----
-    pdf.h2("What people are talking about")
-    if not report.themes:
-        pdf.para("No topic came up clearly.", 9.5, MUTED)
-    for t in report.themes:
-        if pdf.get_y() > pdf.h - 40:
-            pdf.add_page()
-        y = pdf.get_y()
-        pdf.set_font("body", "B", 10.5)
-        pdf.set_text_color(*INK)
-        side = 90 if counted else 45
-        pdf.cell(pdf.cw - side, 6, _short(t.name, 40 if counted else 60))
-        col = SENT_COLOR.get(t.sentiment, NEU)
-        pdf.set_font("body", "", 8)
-        pdf.set_text_color(*col)
-        pdf.cell(side, 6, f"{t.sentiment}  ·  {t.count}" if counted else f"{t.sentiment}  ·  ~{t.share_pct}% of comments", align="R", new_x="LMARGIN", new_y="NEXT")
-        share = min(max(t.share_pct, 0), 100) / 100
-        pdf.set_fill_color(*LINE)
-        pdf.rect(pdf.l_margin, pdf.get_y() + 0.5, pdf.cw, 1.8, style="F")
-        pdf.set_fill_color(*ACCENT)
-        pdf.rect(pdf.l_margin, pdf.get_y() + 0.5, pdf.cw * share, 1.8, style="F")
-        pdf.ln(4)
-        pdf.para(t.summary, 9.5)
-        _quotes(pdf, t.example_ids, lookup, 1)
-        pdf.ln(2)
-
-    # ---- lists ----
-    _items_section(pdf, "Questions viewers are asking", report.questions, lookup, "No recurring questions.", counted)
-    _items_section(pdf, "What viewers are requesting", report.requests, lookup, "No clear requests.", counted)
-    _items_section(pdf, "Complaints and criticism", report.complaints, lookup, "No notable complaints.", counted)
-    _items_section(pdf, "What viewers loved", report.praise, lookup, "No standout praise.", counted)
-
-    # ---- most-liked comments (real data, not AI) ----
-    top = sorted((c for c in lookup.values() if not c.is_reply and not c.is_owner and re.search(r"\w", clean(c.text))), key=lambda c: c.likes, reverse=True)[:5]
-    if top:
-        pdf.h2("Most-liked comments")
-        for c in top:
-            if pdf.get_y() > pdf.h - 30:
-                pdf.add_page()
-            pdf.quote(c.text, c.likes)
-
-    # ---- next steps ----
-    if report.video_ideas or not counted:
-        if counted and pdf.get_y() > pdf.h - 66:
-            pdf.add_page()                                  # a heading never stands alone at the foot of a page
-        pdf.h2("Next video ideas")
-    for i, idea in enumerate(report.video_ideas, 1):
-        if pdf.get_y() > pdf.h - (48 if counted else 30):
-            pdf.add_page()
-        pdf.set_font("body", "B", 10)
-        pdf.set_text_color(*ACCENT)
-        y = pdf.get_y()
-        pdf.cell(7, 5.4, f"{i}.")
-        pdf.set_xy(pdf.l_margin + 7, y)
-        _advice(pdf, idea)
-        pdf.ln(0.5)
-
-    if report.action_items or not counted:
-        if counted and pdf.get_y() > pdf.h - 66:
-            pdf.add_page()                                  # a heading never stands alone at the foot of a page
-        pdf.h2("Action plan")
-    for a in report.action_items:
-        if pdf.get_y() > pdf.h - (48 if counted else 25):
-            pdf.add_page()
-        y = pdf.get_y()
-        pdf.set_draw_color(*MUTED)
-        pdf.set_line_width(0.3)
-        pdf.rect(pdf.l_margin + 0.2, y + 1.1, 3.2, 3.2)
-        pdf.set_line_width(0.2)
-        pdf.set_xy(pdf.l_margin + 7, y)
-        _advice(pdf, a)
-        pdf.ln(1)
-
-    if counted and report.notes:
-        pdf.h2("Before you rely on this report")
-        for x in report.notes:
-            if pdf.get_y() > pdf.h - 25:
-                pdf.add_page()
-            pdf.para("•  " + x, 9, MUTED)
-
+def _contact(pdf: _PDF):
     # ---- contact box ----
     if pdf.get_y() > pdf.h - 60:
         pdf.add_page()
@@ -447,13 +371,156 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
     pdf.cell(btn_w, 10, CTA_LABEL, align="C", link=CONTACT_URL)
     pdf.set_y(y0 + 24)
 
+
+def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], usage: dict | None = None) -> bytes:
+    title = clean(video.get("title", "")) or "YouTube video"
+    if getattr(report, "counted", 0):
+        from . import counted_pdf
+        return counted_pdf.render(video, report, lookup)
+    pdf = _PDF(title)
+    pdf.set_title(f"Audience Voice report: {title}")
+    pdf.set_author("Ping Audience Voice")
+    pdf.add_page()
+
+    _cover(pdf, video, title)
+
+    # ---- key numbers ----
+    s = report.sentiment
+    tot = max(s.positive_pct + s.neutral_pct + s.negative_pct, 1)
+    p = round(100 * s.positive_pct / tot)
+    n = round(100 * s.neutral_pct / tot)
+    g = max(0, 100 - p - n) if s.positive_pct + s.neutral_pct + s.negative_pct else 0
+    gap = 4
+    w = (pdf.cw - 3 * gap) / 4
+    y = pdf.get_y()
+    stats = [
+        (f"{len(lookup):,}", "comments read"),
+        (f"{p}%", "positive"),
+        (str(len(report.questions)), "question topics"),
+        (str(len(report.requests)), "request topics"),
+    ]
+    for i, (v, l) in enumerate(stats):
+        _stat(pdf, pdf.l_margin + i * (w + gap), y, w, v, l)
+    pdf.set_y(y + 25)
+    pdf.para("Estimated report: one AI read all comments at once and estimated the shares. Nothing here was counted.", 9, NEG)
+    pdf.ln(2)
+
+    # ---- headline + summary ----
+    y0 = pdf.get_y()
+    pdf.set_font("body", "B", 11.5)
+    lines = pdf.multi_cell(pdf.cw - 10, 6, clean(report.headline), dry_run=True, output="LINES", align="L")
+    y1 = y0 + 8 + 6 * len(lines)
+    pdf.set_fill_color(*ACCENT_SOFT)
+    pdf.rect(pdf.l_margin, y0, pdf.cw, y1 - y0, style="F", round_corners=True, corner_radius=2)
+    pdf.set_fill_color(*ACCENT)
+    pdf.rect(pdf.l_margin, y0, 1.4, y1 - y0, style="F")
+    pdf.set_xy(pdf.l_margin + 5, y0 + 4)
+    pdf.set_font("body", "B", 11.5)
+    pdf.set_text_color(*INK)
+    pdf.multi_cell(pdf.cw - 10, 6, clean(report.headline), new_x="LMARGIN", new_y="NEXT", align="L")
+    pdf.set_y(y1 + 4)
+    for x in report.summary.split("\n"):
+        pdf.para(x, 10)
+
+    # ---- sentiment ----
+    pdf.h2("Overall mood")
+    pdf.para(s.mood, 10)
+    pdf.ln(2)
+    x, y, bw = pdf.l_margin, pdf.get_y(), pdf.cw
+    for pct, col in ((p, POS), (n, NEU), (g, NEG)):
+        if pct:
+            pdf.set_fill_color(*col)
+            pdf.rect(x, y, bw * pct / 100, 6, style="F")
+            x += bw * pct / 100
+    pdf.set_y(y + 9)
+    pdf.set_font("body", "", 8.5)
+    lx = pdf.l_margin
+    for label, pct, col in (("Positive", p, POS), ("Neutral", n, NEU), ("Negative", g, NEG)):
+        pdf.set_fill_color(*col)
+        pdf.rect(lx, pdf.get_y() + 1.3, 2.6, 2.6, style="F")
+        pdf.set_xy(lx + 4, pdf.get_y())
+        pdf.set_text_color(*MUTED)
+        txt = f"{label} {pct}%"
+        pdf.cell(pdf.get_string_width(txt) + 8, 5, txt)
+        lx = pdf.get_x()
+    pdf.ln(7)
+
+    # ---- themes ----
+    pdf.h2("What people are talking about")
+    if not report.themes:
+        pdf.para("No topic came up clearly.", 9.5, MUTED)
+    for t in report.themes:
+        if pdf.get_y() > pdf.h - 40:
+            pdf.add_page()
+        y = pdf.get_y()
+        pdf.set_font("body", "B", 10.5)
+        pdf.set_text_color(*INK)
+        side = 45
+        pdf.cell(pdf.cw - side, 6, _short(t.name, 60))
+        col = SENT_COLOR.get(t.sentiment, NEU)
+        pdf.set_font("body", "", 8)
+        pdf.set_text_color(*col)
+        pdf.cell(side, 6, f"{t.sentiment}  ·  ~{t.share_pct}% of comments", align="R", new_x="LMARGIN", new_y="NEXT")
+        share = min(max(t.share_pct, 0), 100) / 100
+        pdf.set_fill_color(*LINE)
+        pdf.rect(pdf.l_margin, pdf.get_y() + 0.5, pdf.cw, 1.8, style="F")
+        pdf.set_fill_color(*ACCENT)
+        pdf.rect(pdf.l_margin, pdf.get_y() + 0.5, pdf.cw * share, 1.8, style="F")
+        pdf.ln(4)
+        pdf.para(t.summary, 9.5)
+        _quotes(pdf, t.example_ids, lookup, 1)
+        pdf.ln(2)
+
+    # ---- lists ----
+    _items_section(pdf, "Questions viewers are asking", report.questions, lookup, "No recurring questions.")
+    _items_section(pdf, "What viewers are requesting", report.requests, lookup, "No clear requests.")
+    _items_section(pdf, "Complaints and criticism", report.complaints, lookup, "No notable complaints.")
+    _items_section(pdf, "What viewers loved", report.praise, lookup, "No standout praise.")
+
+    # ---- most-liked comments (real data, not AI) ----
+    top = sorted((c for c in lookup.values() if not c.is_reply and not c.is_owner and re.search(r"\w", clean(c.text))), key=lambda c: c.likes, reverse=True)[:5]
+    if top:
+        pdf.h2("Most-liked comments")
+        for c in top:
+            if pdf.get_y() > pdf.h - 30:
+                pdf.add_page()
+            pdf.quote(c.text, c.likes)
+
+    # ---- next steps ----
+    pdf.h2("Next video ideas")
+    for i, idea in enumerate(report.video_ideas, 1):
+        if pdf.get_y() > pdf.h - 30:
+            pdf.add_page()
+        pdf.set_font("body", "B", 10)
+        pdf.set_text_color(*ACCENT)
+        y = pdf.get_y()
+        pdf.cell(7, 5.4, f"{i}.")
+        pdf.set_xy(pdf.l_margin + 7, y)
+        _advice(pdf, idea)
+        pdf.ln(0.5)
+
+    pdf.h2("Action plan")
+    for a in report.action_items:
+        if pdf.get_y() > pdf.h - 25:
+            pdf.add_page()
+        y = pdf.get_y()
+        pdf.set_draw_color(*MUTED)
+        pdf.set_line_width(0.3)
+        pdf.rect(pdf.l_margin + 0.2, y + 1.1, 3.2, 3.2)
+        pdf.set_line_width(0.2)
+        pdf.set_xy(pdf.l_margin + 7, y)
+        _advice(pdf, a)
+        pdf.ln(1)
+
+    _contact(pdf)
+
     # ---- method ----
     pdf.ln(6)
     total = video.get("comment_count") or 0
     of_all = f" of the video's {total:,}" if total > len(lookup) else ""
     note = (
         f"How this report was made: {len(lookup):,}{of_all} public comments were read with the YouTube Data API and "
-        "analysed by Ping's AI. " + ("AI labelled each comment and code made the counts; " if counted else "Percentages and mention counts are AI estimates; ")
+        "analysed by Ping's AI. " + "Percentages and mention counts are AI estimates; "
         + "quotes and like counts are taken directly from YouTube."
     )
     pdf.para(note, 8, MUTED, h=4.2)

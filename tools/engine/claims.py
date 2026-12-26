@@ -132,6 +132,12 @@ def promise(text: str) -> str:
     return ""
 
 
+def outcome(text: str) -> bool:
+    """Whether views, subscribers, engagement, income or watch time come up at all."""
+    ws = words(text)
+    return any(_like(w, RESULT) and not _person(w) for w in ws) or has(text, "watch time")
+
+
 def crowd(text: str) -> str:
     """'19 of 20 viewers', 'hundreds of people': nobody counted people, only comments. For the tools whose text may hold other numbers."""
     ws = words(text)

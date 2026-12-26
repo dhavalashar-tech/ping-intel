@@ -15,6 +15,8 @@ import io
 import json
 import logging
 import re
+import unicodedata
+from collections import Counter
 from typing import Callable
 
 log = logging.getLogger("ping_intel")
@@ -97,8 +99,10 @@ def _counted(r: dict) -> list[str]:
     if any(json.dumps(p.get(k), sort_keys=True) != json.dumps(v, sort_keys=True) for k, v in again.items()) or p.get("counted") != c["read"]:
         out.append("something in the report is not what the counts say")
     if any(q not in m["rows"] or hashlib.sha256(x["text"].encode()).hexdigest()[:16] != m["rows"][q]["text"] for q, x in r["quotes"].items()) \
-            or any(i not in r["quotes"] for g in SHOWN for x in p[g] for i in x["example_ids"]):
+            or any(i not in r["quotes"] for g in (*SHOWN, "opportunities") for x in p[g] for i in x["example_ids"]):
         out.append("a quoted comment could not be found")
+    if any(x.get("link") and hashlib.sha256(x["link"].rsplit("&lc=", 1)[-1].encode()).hexdigest()[:16] != m["rows"][q]["yt"] for q, x in r["quotes"].items() if q in m["rows"]):
+        out.append("a link went to another comment")
     ids = [x["yt"] for x in m["rows"].values() if x["at"] != "listed twice"]
     if len(ids) != len(set(ids)):
         out.append("a comment was counted twice")
@@ -231,27 +235,112 @@ def inspect(r: dict, pdf: bytes | None, sheet: dict) -> list[str]:
             text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
             if not text.strip():
                 raise ValueError("empty")
-            flat = "".join(_body(p.extract_text()) for p in PdfReader(io.BytesIO(pdf)).pages)
-            if any(x not in flat for x in _printed(kind, r)):
-                out.append("the PDF does not say the same as the page")
+            if want := _printed(kind, r):
+                if lost := _lost(want, "\n".join(_body(p) for p in PdfReader(io.BytesIO(pdf)).pages)):
+                    log.warning("The PDF does not have %d of %d texts, the first is number %d", len(lost), len(want), lost[0])
+                    out.append("the PDF does not say the same as the page")
         except Exception:
             out.append("the PDF could not be read")
     return out
 
 
-def _body(page: str) -> str:
-    """A PDF page without spaces and without its running head and foot, so a sentence that goes on overleaf stays one sentence."""
-    page = re.sub(r"(?m)^\s*Audience Voice report\s+·.*$|^\s*Ping Audience Voice\s+·.*?Page\s+\d+\s+of\s+\d+\s*$", "", page)
-    return re.sub(r"\s+", "", page)
+def _body(page) -> str:
+    """The text of a PDF page without its running head and foot, found by their place on the page, so a sentence that goes on overleaf stays one sentence."""
+    out, top, mm = [], float(page.mediabox.height), 72 / 25.4
+
+    def take(text, cm, tm, font, size):
+        y = tm[5] * cm[3] + cm[5]
+        if 16 * mm < y and (y < top - 18 * mm or page.page_number == 0) or not text.strip():
+            out.append(text)
+    page.extract_text(visitor_text=take)
+    return "".join(out)
+
+
+_RTL = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefe]")          # Hebrew and Arabic scripts
+
+
+def _letters(t: str) -> str:
+    """The letters, marks and digits of every script, and + and %, in one spelling. Spaces, punctuation, emoji and the PDF's own control codes don't count."""
+    t = unicodedata.normalize("NFKC", "".join(c for c in t if unicodedata.category(c) not in ("Cc", "Cf")))
+    return "".join(c for c in t if c in "+%" or unicodedata.category(c)[0] in "LMN" and not 0xFE00 <= ord(c) <= 0xFE0F)
+
+
+def _runs(t: str) -> Counter:
+    """What can be compared when the order can't: right-to-left words, Latin words and numbers whole, letters of other scripts one by one
+    (a PDF may show a gap inside an Indian word), each with how often it stands there."""
+    t = unicodedata.normalize("NFKC", "".join(c for c in t if c in " \n" or unicodedata.category(c) not in ("Cc", "Cf")))
+    return Counter(w for x in re.findall(f"(?:{_RTL.pattern})+|[0-9]+|[A-Za-z\u00c0-\u024f\u1e00-\u1eff]+|\\S", t) if (w := _letters(x)))
+
+
+def _lost(want: list[str], text: str) -> list[int]:
+    """Which of these texts the PDF doesn't have, one after the other, so a line can't be excused by the same words elsewhere. Right-to-left text keeps its words
+    in a PDF but not the order of words, numbers and Latin names: it must be there word for word between the lines before and after it."""
+    text = unicodedata.normalize("NFKC", "".join(c for c in text if c in " \n" or unicodedata.category(c) not in ("Cc", "Cf")))
+    at = [i for i, c in enumerate(text) if _letters(c)]
+    flat, pos, lost, waiting = "".join(text[i] for i in at), 0, [], []
+
+    def there(end):
+        """Do the waiting right-to-left texts stand between the last line found and this place?"""
+        here = _runs(text[at[pos] if pos < len(at) else len(text): at[end] if end < len(at) else len(text)])
+        return not sum((_runs(want[n]) for n in waiting), Counter()) - here
+    for n, x in enumerate(want):
+        if _RTL.search(x):
+            waiting.append(n)
+            continue
+        x = _letters(x)
+        k = first = flat.find(x, pos)
+        if k < 0:
+            lost.append(n)
+            continue
+        while waiting and k >= 0 and not there(k):           # a short line can also stand inside the text that is waited for
+            k = flat.find(x, k + 1)
+        if k < 0:
+            lost, k = lost + waiting, first
+        waiting, pos = [], k + len(x)
+    if waiting and not there(len(at)):
+        lost += waiting
+    return sorted(lost)
 
 
 def _printed(kind: str, r: dict) -> list[str]:
-    """What must be readable in the PDF as well, without spaces: the counts and the warnings in the report's own words (English), or their numbers."""
+    """Everything a counted report says, in the order the PDF prints it: every count beside its own title, every tip, note and quoted comment, in any language."""
+    if kind == "channel":
+        return _printed_profile(r)
     if kind != "video" or r.get("method") == "estimate":
         return []
-    p, english = r["report"], r["manifest"]["language"] == "English"
-    out = [x["count"] if english else f"{x['mentions']:,}" for k in ("questions", "requests", "complaints", "praise") for x in p[k]]
-    return [re.sub(r"\s+", "", x) for x in out + ([*p["notes"], *p["video_ideas"], *p["action_items"]] if english else [f"{p['counted']:,}"])]
+    from yt_feedback import pdf_report
+    p, short, n = r["report"], pdf_report._short, r["report"]["numbers"]
+    quote = lambda ids, k: [pdf_report.shown(r["quotes"][i]["text"]) for i in ids[:k] if i in r["quotes"]]  # noqa: E731
+    out = [f"{n['comments']:,} different comments", f"{n['points']:,} classified points", f"{n['asking']:,} ask a question", f"{n['requesting']:,} request something",
+           p["headline"], *(x for x in p["summary"].split("\n") if x != p["sentiment"]["mood"])]
+    for x in p["opportunities"]:
+        out += [x["title"] or f"A video about: {x['topic']}", x["hook"], f"{x['share_of_top']}% of the comments behind this video's biggest need {x['evidence']}", *quote(x["example_ids"], 2)]
+    out += [*p["action_items"], *p["video_ideas"], p["sentiment"]["mood"]]
+    for x in p["themes"]:
+        out += [f"{short(x['name'], 48)} {x['count']}", x["summary"], *quote(x["example_ids"], 1)]
+    for x in (x for k in ("questions", "requests", "complaints", "praise") for x in p[k]):
+        out += [f"{x['text']} {x['count']} {x['status']}", *quote(x["example_ids"], x["show"])]
+    out += [*p["reading"], *(f"{t} {k}" for t, k in p["check"] if k), *p["notes"]]
+    return [y for x in out for y in x.split("\n") if _letters(y)]
+
+
+def _printed_profile(r: dict) -> list[str]:
+    """The same for a channel's Audience Profile."""
+    from yt_feedback import pdf_report
+    p, s = r["profile"], r["profile"]["sentiment"]
+    quote = lambda ids: [pdf_report.shown(r["quotes"][i]["text"]) for i in ids[:1] if i in r["quotes"]]  # noqa: E731
+    total = max(sum(s[f"{k}_pct"] for k in ("positive", "neutral", "negative")), 1)
+    out = [f"{r['comments_read']:,} comments read from the {r['videos_read']} latest videos", f"{round(100 * s['positive_pct'] / total)}% POSITIVE COMMENTS", p["headline"], p["summary"], p["audience_snapshot"], s["mood"]]
+    for x in p["interests"]:
+        out += [f"{x['name']} {x['sentiment']} {x['share_pct']}% of comments", x["summary"], *quote(x["example_ids"])]
+    for x in p["brand_mentions"]:
+        out += [f"{x['brand']} {x['kind']} {x['mentions']} mention", x["summary"], *quote(x["example_ids"])]
+    for x in p["past_sponsors"]:
+        out += [x["brand"], x["evidence"]]
+    for x in p["brand_fit"]:
+        out += [f"{x['category']} {x['fit']} fit", x["why"], ", ".join(x["example_brands"]), *quote(x["evidence_ids"])]
+    out += [p["sponsor_pitch"], p["brand_safety"]["rating"], *p["brand_safety"]["notes"], *p["what_works"], *p["next_steps"], r.get("counting", "")]
+    return [y for x in out for y in str(x).split("\n") if _letters(y)]
 
 
 def _weak(sheet: dict) -> bool:
@@ -286,7 +375,7 @@ def limits(r: dict, sheet: dict) -> list[str]:
     out, n = first, r.get("comments_read")
     if kind_of(r) in ("video", "channel") and n is not None and n < FEW_COMMENTS:
         out.append(f"Only {n} {'comment was' if n == 1 else 'comments were'} read. That is too few to speak for the whole audience.")
-    out += coverage(r)
+    out += coverage(r) + ([r["counting"]] if r.get("counting") else [])
     if not sheet["reviewed"]:
         out.append("The second reading by AI didn't work this time, so the lines nobody could check were left out.")
     if _weak(sheet):

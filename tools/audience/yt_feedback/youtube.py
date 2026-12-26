@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, asdict
 
 import requests
@@ -26,6 +27,7 @@ class Comment:
     video_id: str = ""  # set in channel mode, so each comment knows which video it came from
     author_id: str = ""  # the commenter's channel, only used to count people once; never shown or sent to AI
     is_owner: bool = False  # written by the channel itself
+    parent_id: str = ""  # the comment this one replies to
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -82,6 +84,12 @@ def fetch_video_info(video_id: str, api_key: str, session: requests.Session | No
     }
 
 
+def comment_link(video_id: str, comment_id: str) -> str:
+    """The comment on YouTube, highlighted. '' for an id that YouTube would not give."""
+    ok = re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id or "") and re.fullmatch(r"[A-Za-z0-9_.-]{12,120}", comment_id or "")
+    return f"https://www.youtube.com/watch?v={video_id}&lc={comment_id}" if ok else ""
+
+
 def _who(sn: dict, owner: str) -> dict:
     a = (sn.get("authorChannelId") or {}).get("value", "")
     return {"author_id": a, "is_owner": bool(a) and a == (owner or sn.get("channelId", ""))}
@@ -99,18 +107,24 @@ def fetch_comments(
     session: requests.Session | None = None,
     info: dict | None = None,
 ) -> list[Comment]:
-    """Fetch top-level comments (plus the replies the API returns inline).
+    """Fetch top-level comments and their replies.
 
     Each page costs 1 unit of the 10,000/day default quota and returns up to 100 threads. A comment that YouTube lists
-    on two pages is kept once. info["complete"] tells whether every page was
-    read to the end, info["threads_left"] how many long reply threads were over the limit and only partly read.
+    on two pages is kept once. What is written to info:
+      pages         every page of the comment list was read to its end
+      threads_left  reply threads that were not read to their end, because of max_comments or MAX_THREADS
+      threads_short reply threads read to their end that still hold fewer replies than YouTube counts
+      repeats       listings that YouTube gave twice
+      complete      pages, and no thread left. Nothing that YouTube offered was skipped
     """
     session = session or requests.Session()
     out: list[Comment] = []
-    long_threads: list[str] = []          # YouTube hands over only the first few replies of a thread with the page
+    replies: dict[str, int] = {}          # thread -> how many replies YouTube counts
+    more: list[str] = []                  # YouTube hands over only the first few replies of a thread with the page
+    ended: set[str] = set()               # threads whose replies were read to the last page
     page_token = None
     have: set[str] = set()
-    whole = False
+    pages, repeats = False, 0
     while len(out) < max_comments:
         params = {
             "part": "snippet,replies" if include_replies else "snippet",
@@ -122,14 +136,19 @@ def fetch_comments(
         }
         if page_token:
             params["pageToken"] = page_token
-        data = _get(session, "commentThreads", params)
+        data, cut = _get(session, "commentThreads", params), False
         for item in data.get("items", []):
             top = item["snippet"]["topLevelComment"]
             ts = top["snippet"]
             owner = item["snippet"].get("channelId", "")
             if top["id"] in have:
+                repeats += 1
                 continue
+            if len(out) >= max_comments:                     # the limit was reached and this page holds more
+                cut = True
+                break
             have.add(top["id"])
+            replies[top["id"]] = int(item["snippet"].get("totalReplyCount", 0))
             out.append(Comment(
                 id=top["id"],
                 author=ts.get("authorDisplayName", ""),
@@ -141,8 +160,10 @@ def fetch_comments(
             ))
             if include_replies:
                 inline = (item.get("replies") or {}).get("comments", [])
-                if int(item["snippet"].get("totalReplyCount", 0)) > len(inline):
-                    long_threads.append(top["id"])
+                if replies[top["id"]] > len(inline):
+                    more.append(top["id"])
+                else:
+                    ended.add(top["id"])
                 for r in inline:
                     rs = r["snippet"]
                     if r["id"] in have:
@@ -156,15 +177,16 @@ def fetch_comments(
                         reply_count=0,
                         published_at=rs.get("publishedAt", ""),
                         is_reply=True,
+                        parent_id=top["id"],
                         **_who(rs, owner),
                     ))
-            if len(out) >= max_comments:
-                break
         page_token = data.get("nextPageToken")
-        if not page_token:
-            whole = True
+        if cut:
             break
-    for parent in long_threads[:MAX_THREADS]:
+        if not page_token:
+            pages = True
+            break
+    for parent in more[:MAX_THREADS]:
         page_token = None
         while len(out) < max_comments:
             params = {"part": "snippet", "parentId": parent, "maxResults": 100, "textFormat": "plainText", "key": api_key}
@@ -174,12 +196,16 @@ def fetch_comments(
                 if r["id"] not in have:
                     have.add(r["id"])
                     out.append(Comment(id=r["id"], author=rs.get("authorDisplayName", ""), text=rs.get("textOriginal") or rs.get("textDisplay", ""),
-                                       likes=int(rs.get("likeCount", 0)), reply_count=0, published_at=rs.get("publishedAt", ""), is_reply=True, **_who(rs, "")))
+                                       likes=int(rs.get("likeCount", 0)), reply_count=0, published_at=rs.get("publishedAt", ""), is_reply=True, parent_id=parent, **_who(rs, owner)))
             page_token = data.get("nextPageToken")
             if not page_token:
+                ended.add(parent)
                 break
-        whole = whole and not page_token
+    dropped = {c.parent_id for c in out[max_comments:] if c.parent_id}     # replies that came with a page and went over the limit
+    pages = pages and all(c.is_reply for c in out[max_comments:])
+    out = out[:max_comments]
+    got = Counter(c.parent_id for c in out if c.is_reply)
+    left = [t for t, n in replies.items() if n and (t in dropped or t not in ended)]
     if info is not None:
-        info.update(complete=whole, threads_left=max(0, len(long_threads) - MAX_THREADS))
-    return out[:max_comments]
-
+        info.update(pages=pages, threads_left=len(left), threads_short=sum(got[t] < n for t, n in replies.items() if t not in left), repeats=repeats, complete=pages and not left)
+    return out

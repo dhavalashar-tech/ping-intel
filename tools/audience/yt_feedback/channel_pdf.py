@@ -230,14 +230,21 @@ def _heading_row(pdf: _PDF, left: str, right: str, right_color):
         pdf.add_page()
     pdf.set_font("body", "B", 10.5)
     pdf.set_text_color(*INK)
-    pdf.cell(pdf.cw - 50, 6, _short(left, 70))
+    x, y, page = pdf.l_margin, pdf.get_y(), pdf.page_no()
+    pdf.multi_cell(pdf.cw - 54, 6, clean(left), new_x="LMARGIN", new_y="NEXT", align="L")      # a long name goes on below, never under the right side
+    end = pdf.get_y()
     pdf.set_font("body", "", 8)
     pdf.set_text_color(*right_color)
-    pdf.cell(50, 6, right, align="R", new_x="LMARGIN", new_y="NEXT")
+    right = clean(right)
+    while len(right) > 2 and pdf.get_string_width(right) > 50:
+        right = right[:-2].rstrip() + "…"
+    pdf.set_xy(x + pdf.cw - 50, y if pdf.page_no() == page else end - 6)
+    pdf.cell(50, 6, right, align="R")
+    pdf.set_xy(x, end)
 
 
 def render_channel_pdf(channel: dict, videos: list[dict], profile: ChannelProfile, lookup: dict[str, Comment],
-                       analytics: dict | None = None, usage: dict | None = None) -> bytes:
+                       analytics: dict | None = None, usage: dict | None = None, counting: str = "") -> bytes:
     title = clean(channel.get("title", "")) or "YouTube channel"
     pdf = _PDF(title)
     pdf.set_title(f"Brand-ready audience profile: {title}")
@@ -348,8 +355,13 @@ def render_channel_pdf(channel: dict, videos: list[dict], profile: ChannelProfil
     note = (f"How this profile was made: the channel's {len(videos)} latest public videos and their {len(lookup):,} "
             "top comments were read with the YouTube Data API"
             + (", private audience numbers with YouTube Analytics (shared by the creator when they signed in)," if analytics else "")
-            + " and analysed by Ping's AI. Interests, percentages and brand fit are AI estimates; views, "
-            "likes, comments, quotes and analytics come directly from YouTube.")
+            + " and analysed by Ping's AI. "
+            + ("AI sorted each comment and code counted the mood and the share of each interest. Interests, moods of single videos and brand fit are AI's reading; views, " if counting
+               else "Interests, percentages and brand fit are AI estimates; views, ")
+            + "likes, comments, quotes and analytics come directly from YouTube.")
     pdf.para(note, 8, MUTED, h=4.2)
+    if counting:
+        pdf.ln(1)
+        pdf.para(counting, 8, MUTED, h=4.2)
     return bytes(pdf.output())
 

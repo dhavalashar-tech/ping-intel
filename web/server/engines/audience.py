@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 import requests
-from yt_feedback import analyze, channel_pdf, pdf_report, pipeline, youtube
+from yt_feedback import analyze, channel_pdf, counted_pdf, pdf_report, pipeline, youtube
 
 from tools.engine import comments as engine, manager
 
@@ -23,15 +23,16 @@ def slug(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "-", s or "").strip("-")[:60] or "report"
 
 
-def cited(lookup: dict, *groups) -> dict:
-    """Only the comments the report quotes, so the page doesn't carry hundreds it never shows."""
+def cited(lookup: dict, *groups, video: str = "") -> dict:
+    """Only the comments the report quotes, so the page doesn't carry hundreds it never shows. With a link to each where YouTube has one."""
     ids = {i for g in groups for item in g for i in (getattr(item, "example_ids", None) or getattr(item, "evidence_ids", None) or [])}
-    return {i: {k: getattr(lookup[i], k) for k in ("author", "text", "likes")} for i in ids if i in lookup}
+    link = lambda c: youtube.comment_link(c.video_id or video, c.id)  # noqa: E731
+    return {i: {**{k: getattr(lookup[i], k) for k in ("author", "text", "likes")}, **({"link": link(lookup[i])} if link(lookup[i]) else {})} for i in ids if i in lookup}
 
 
 def video_payload(video: dict, rep, lookup: dict, n: int) -> dict:
     return {"kind": "video", "title": video["title"], "video": video, "report": rep.model_dump(), "comments_read": n,
-            "quotes": cited(lookup, rep.themes, rep.questions, rep.requests, rep.complaints, rep.praise)}
+            "quotes": cited(lookup, rep.themes, rep.questions, rep.requests, rep.complaints, rep.praise, getattr(rep, "opportunities", []), video=video.get("id", ""))}
 
 
 def video(url: str, max_comments: int, language: str):
@@ -52,7 +53,7 @@ def video(url: str, max_comments: int, language: str):
         if not comments:
             raise ToolError("This video has no viewer comments yet, so there is nothing to analyse.")
         if counted():
-            return _counted(v, comments, max_comments, language, info.get("complete", False), info.get("threads_left", 0), say)
+            return _counted(v, comments, max_comments, language, {"complete": False, "pages": info.get("complete", False), **info}, say)
         say(f"Claude is reading {len(comments):,} comments (1 to 2 minutes)", .5)
         rep, lookup, usage = analyze.analyze_comments(v, comments, language=language)
         say("Checking what was written against the comments", .8)
@@ -70,7 +71,7 @@ def counted() -> bool:
     return env("AUDIENCE_NOTES", "count").lower() != "estimate"
 
 
-def _counted(v: dict, comments: list, asked: int, language: str, complete: bool, left: int, say):
+def _counted(v: dict, comments: list, asked: int, language: str, complete: dict | bool, say):
     """Every comment labelled, every number counted by code, every line read twice."""
     try:
         rep, lookup, more = check.safely(lambda: engine.notes(v, comments, language, asked, complete, say))
@@ -79,11 +80,9 @@ def _counted(v: dict, comments: list, asked: int, language: str, complete: bool,
         raise ToolError(f"Only {n} viewer {'comment was' if n == 1 else 'comments were'} found on this video. That is too few for a report, so nothing was read and no run was used.")
     r = more["receipt"]
     n = r["read"] + sum(r["left_out"].values())              # everything that was looked at; only failures are missing
-    if left:
-        more["say"].append(f"{left} long reply threads were read only in part, to stay within YouTube's daily limit.")
     rep = analyze.CountedReport.model_validate({**rep, "counted": r["read"], "notes": more["say"] + [more["note"]]})
     say("Making the PDF", .92)
-    pdf = pdf_report.render_pdf(v, rep, lookup)
+    pdf = counted_pdf.render(v, rep, lookup)
     return {**video_payload(v, rep, lookup, n), "method": "count", "manifest": more["manifest"], "checked": more["note"],
             "coverage": {"total": v.get("comment_count") or 0, "asked": asked, "read": n}, "receipt": r, "audit": more["audit"], "usage": more["usage"], "told": more["say"]}, pdf, f"Audience-Voice-{slug(v['title'])}.pdf"
 
@@ -106,6 +105,14 @@ def counted_profile(p: dict, lookup: dict, seed: str, usage: dict | None = None)
     return {k: v for k, v in t.items() if k not in ("moods", "shares")}
 
 
+def counting(lookup: dict, t: dict, skipped: list) -> str:
+    """Where every collected comment went, always the same list, also when a number is 0."""
+    own, empty = sum(c.is_owner for c in lookup.values()), sum(not c.is_owner and not c.text.strip() for c in lookup.values())
+    return (f"Where every comment went: {len(lookup):,} collected = {t['read']:,} counted for the mood and the interests + {own:,} from the channel itself + {empty:,} empty + "
+            f"{t['disputed']:,} left out after a second AI objected + {len(lookup) - t['read'] - own - empty - t['disputed']:,} unreadable. These are the top comments of each video, without the replies under them."
+            + (f" The comments of {len(skipped):,} {'video' if len(skipped) == 1 else 'videos'} could not be collected." if skipped else ""))
+
+
 def channel(creds, language: str):
     """creds: read-only Google access the channel's owner gave through Pitch or Diagnosis."""
     def run(say):
@@ -123,11 +130,11 @@ def channel(creds, language: str):
         tally = check.safely(lambda: counted_profile(res["profile"], lookup, res["channel"]["id"] if "id" in res["channel"] else res["channel"]["title"], usage))
         say("Checking what was written against the comments", .8)
         done, note = check.safely(lambda: check.channel_notes(res["profile"], res["channel"], res["videos"], res["analytics"], lookup))
-        profile = ChannelProfile.model_validate(done)
+        profile, line = ChannelProfile.model_validate(done), counting(lookup, tally, res.get("skipped") or [])
         say("Making the PDF", .92)
-        pdf = channel_pdf.render_channel_pdf(res["channel"], res["videos"], profile, lookup, res["analytics"], res["usage"])
+        pdf = channel_pdf.render_channel_pdf(res["channel"], res["videos"], profile, lookup, res["analytics"], res["usage"], line)
         out = channel_payload(res["channel"], res["videos"], profile, lookup, res["cost"]["comments"])
-        out["checked"], out["tally"], out["usage"] = note, tally, usage
+        out["checked"], out["tally"], out["usage"], out["counting"] = note, tally, usage, line
         out["coverage"] = {"total": sum(x.get("comment_count") or 0 for x in res["videos"]), "asked": 50 * len(res["videos"]), "read": out["comments_read"]}
         return out, pdf, f"Audience-Profile-{slug(res['channel']['title'])}.pdf"
     return run

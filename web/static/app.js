@@ -447,9 +447,9 @@ function mood(s) {
   const p = [[s.positive_pct ?? s.positive, '#8fd9ae', 'Positive'], [s.neutral_pct ?? s.neutral, '#d5def0', 'Neutral'], [s.negative_pct ?? s.negative, '#ffb19e', 'Negative']];
   return h('div', null, h('div.mood', { role: 'img', 'aria-label': p.map(x => `${x[2]} ${x[0]}%`).join(', ') }, p.map(([n, c]) => h('i', { style: `flex:${n} 0 0;background:${c}` }, n >= 7 ? n + '%' : ''))), h('div.ends', null, p.map(x => h('span', null, x[2]))));
 }
-const quote = (ids, q, n = 1) => (ids || []).map(i => q[i]).filter(Boolean).slice(0, n).map(c => h('blockquote', null, c.text, h('div.small.soft', null, `${num(c.likes)} like${c.likes === 1 ? '' : 's'}`)));
-const topics = (a, q) => a.map(x => h('div.theme', null, h('div.pc', null, x.comments ? `${num(x.comments)}` : x.share_pct + '%', x.comments && h('div.small.soft', { style: 'font-size:.7rem;font-weight:400' }, x.comments === 1 ? 'comment' : 'comments')), h('div', null, h('h3', null, x.name), h('p', null, x.summary), x.count && h('p.soft.small', null, x.count), quote(x.example_ids, q))));
-const asks = (t, a, q) => a.length ? h('section', null, h('h3', { style: 'margin-bottom:6px' }, t), h('ul.bul', null, a.map(x => h('li', null, x.text, h('span.soft.small', null, said(x)), quote(x.example_ids, q, x.show || 1))))) : null;
+const quote = (ids, q, n = 1) => (ids || []).map(i => q[i]).filter(Boolean).slice(0, n).map(c => h('blockquote', null, c.text, h('div.small.soft', null, `${num(c.likes)} like${c.likes === 1 ? '' : 's'}`, c.link && [' ', h('a', { href: c.link, target: '_blank', rel: 'noopener' }, 'Open on YouTube')])));
+const topics = (a, q) => a.map(x => h('div.theme', null, h('div.pc', null, x.comments ? `${num(x.comments)}` : x.share_pct + '%', x.comments && h('div.small.soft', { style: 'font-size:.7rem;font-weight:400' }, x.comments === 1 ? 'comment' : 'comments')), h('div', null, h('h3', null, x.name), x.summary && h('p', null, x.moods?.length ? `Intent: ${x.summary}` : x.summary), x.moods?.length === 4 && h('p.soft.small', null, `Mood of these comments: ${num(x.moods[0])} positive, ${num(x.moods[1])} neutral or mixed, ${num(x.moods[2])} negative.`), x.count && h('p.soft.small', null, x.count), quote(x.example_ids, q))));
+const asks = (t, a, q) => a.length ? h('section', null, h('h3', { style: 'margin-bottom:6px' }, t), h('ul.bul', null, a.map(x => h('li', null, x.text, h('span.soft.small', null, said(x)), x.status && h('div.small.soft', null, x.status), quote(x.example_ids, q, x.show || 1))))) : null;
 
 /** A counted suggestion: title, how to do it, and its count in small print. */
 const tip = t => { const [a, ...b] = t.split('\n'); return b.length ? h('div', null, h('b', null, a), b.map((x, i) => i === b.length - 1 ? h('div.small.soft', null, x) : h('div', null, x))) : t; };
@@ -466,11 +466,18 @@ const RENDER = {
         h('p.soft.small', null, 'The PDF has the full profile, including video moods, past sponsors and the sponsor pitch.')];
     }
     const r = d.report;
-    return [h('p.lead', null, r.headline),
+    const n = r.numbers, tile = (v, t, more) => h('div', null, fig(num(v), t), h('div.small.soft', null, more)), of = (k, w) => `${num(n[k])} ${w}${n[k] === 1 ? '' : 's'}`;
+    const opp = o => h('div.theme', { style: 'display:block' }, h('div', null, h('span.tag.' + (o.strength === 'Strong' ? 'good' : 'mid'), null, o.strength === 'Early sign' ? o.strength : `${o.strength} demand`)), h('div', null, h('h3', { style: 'margin-top:6px' }, o.title || `A video about: ${o.topic}`), h('p.soft.small', null, `${o.format}. ${o.topic}`),
+      o.hook && h('p', null, `Opening line: “${o.hook}”`), h('p.soft.small', null, `${o.evidence} ${o.share_of_top}% of the comments behind this video's biggest need.`), quote(o.example_ids, q, 2)));
+    return [n?.comments && h('div.figs', null, tile(n.comments, 'different comments', 'each counted once'), tile(n.points, 'classified points', `across ${of('topics', 'topic')}`), tile(n.asking, 'ask a question', `in ${of('question_topics', 'topic')}`), tile(n.requesting, 'request something', `in ${of('request_topics', 'topic')}`)),
+      h('p.lead', null, r.headline),
       h('div.cols', null, h('div.stack', null, r.summary.split('\n').map(x => h('p', null, x))), h('div.stack', null, h('h3', null, `Mood in ${num(d.receipt ? d.receipt.read - d.receipt.no_mood : d.comments_read)} comments`), d.receipt && (d.receipt.read < 20 || !(r.sentiment.positive_pct + r.sentiment.neutral_pct + r.sentiment.negative_pct)) ? h('p.soft', null, 'Too few clear comments to give percentages.') : mood(r.sentiment), h('p', null, r.sentiment.mood))),
+      r.opportunities?.length && block('Audience-driven content opportunities', h('p.soft.small', null, 'Video ideas that come from these comments. Demand compares the needs within this video only. It says nothing about how a new video will do.'), r.opportunities.map(opp)),
       h('div.cols', null, block('Do next', bullets(r.action_items.map(tip), 'num')), block('Video ideas from viewers', bullets(r.video_ideas.map(tip)))),
       block('What they talk about', topics(r.themes, q)),
-      block('In their words', h('div.cols', null, asks('Questions', r.questions, q), asks('Requests', r.requests, q), asks('Complaints', r.complaints, q), asks('Praise', r.praise, q)))];
+      block('In their words', h('div.cols', null, asks('Questions', r.questions, q), asks('Requests', r.requests, q), asks('Complaints', r.complaints, q), asks('Praise', r.praise, q))),
+      r.reading?.length && block('How to read the numbers', bullets(r.reading)),
+      r.check?.some(x => x[1]) && block("How the second AI's check ended", h('table', null, h('tbody', null, r.check.filter(x => x[1]).map(([t, v]) => h('tr', null, h('td', null, t), h('td', { style: 'text-align:right' }, h('b', null, num(v))))))))];
   },
 
   reupload(d, job) {

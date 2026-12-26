@@ -51,6 +51,7 @@ class FeedbackReport(BaseModel):
 class CountedTheme(Theme):
     comments: int = 0
     people: int = 0
+    moods: list[int] = []       # comments that are positive, neutral or mixed, negative, unclear
     count: str = ""             # how the count is worded, "not confirmed" included
     confirmed: bool = False
 
@@ -58,9 +59,21 @@ class CountedTheme(Theme):
 class CountedItem(Item):
     people: int = 0
     against: int = 0
+    status: str = ""            # for a question: whether the channel replied in its thread
     show: int = 1               # how many of the quoted comments are printed
     count: str = ""
     confirmed: bool = False
+
+
+class Opportunity(BaseModel):
+    topic: str
+    title: str = ""             # empty when the suggested wording was not approved
+    hook: str = ""
+    format: str
+    strength: str               # compared with the biggest need of the same video
+    share_of_top: int
+    evidence: str
+    example_ids: list[str]
 
 
 class CountedReport(FeedbackReport):
@@ -70,6 +83,10 @@ class CountedReport(FeedbackReport):
     requests: list[CountedItem]
     complaints: list[CountedItem]
     praise: list[CountedItem]
+    numbers: dict[str, int] = {}
+    opportunities: list[Opportunity] = []
+    reading: list[str] = []     # how to read the numbers
+    check: list[tuple[str, int]] = []          # what became of the second AI's objections
     counted: int = 0            # the comments that every count is out of
     notes: list[str] = []       # what the reader must know, printed in the PDF
 
