@@ -13,6 +13,8 @@ import matplotlib.ticker  # noqa: E402
 import pandas as pd  # noqa: E402
 from fpdf import FPDF  # noqa: E402
 
+from tools.pitch import organic
+
 try:
     import pycountry  # noqa: E402
 except ImportError:      # names fall back to the short list below
@@ -396,7 +398,7 @@ def _usp(pdf, life, u, pitch=False):
                 pdf.set_font("Noto", "B", 8.5)
                 pdf.set_text_color(40, 40, 40)
                 pdf.set_x(pdf.l_margin + 2)
-                pdf.multi_cell(0, 4.6, f"\u2022  {c.get('category', '')}" + (f" ({c['share_of_top_views_pct']}% of top-50 views)" if c.get("share_of_top_views_pct") else ""),
+                pdf.multi_cell(0, 4.6, f"\u2022  {c.get('category', '')}" + (f" ({c['share_of_top_views_pct']}% of top-50 views{' without ads' if u.get('without_ads') else ''})" if c.get("share_of_top_views_pct") else ""),
                                new_x="LMARGIN", new_y="NEXT")
                 pdf.set_font("Noto", size=8.5)
                 pdf.set_x(pdf.l_margin + 6)
@@ -428,7 +430,9 @@ def _recent(pdf, df, dec, pitch=False):
         pdf.add_page()
     _section(pdf, f"Last {len(df)} uploads: performance")
     full = pdf.w - pdf.l_margin - pdf.r_margin
-    best_v = ready.loc[ready["views"].idxmax()]
+    own = ready["views"] - (ready["ad_views"].fillna(0) if "ad_views" in ready else 0)
+    by_ads = float(1 - own.sum() / (ready["views"].sum() or 1)) >= .1
+    best_v = ready.loc[own.idxmax()]
     best_e = ready.loc[ready["engagement_rate"].idxmax()]
     _tiles(pdf, [("Avg engagement rate", f"{ready['engagement_rate'].mean():.2f}%"),
                  ("Avg % of video watched", f"{ready['averageViewPercentage'].mean():.0f}%"),
@@ -436,7 +440,8 @@ def _recent(pdf, df, dec, pitch=False):
                  ("Subscribers gained", _n(df["subscribersGained"].sum()))])
     pdf.set_font("Noto", size=8.5)
     pdf.set_text_color(30, 30, 30)
-    pdf.multi_cell(0, 4.6, f"Most views: {best_v['title']} ({_n(best_v['views'])}). "
+    pdf.multi_cell(0, 4.6, f"Most views{' without ads' if by_ads else ''}: {best_v['title']} ({_n(own.max())}). "
+                           + (f"Ads brought {1 - own.sum() / ready['views'].sum():.0%} of these uploads' views. " if by_ads else "") + 
                            f"Best engagement: {best_e['title']} ({best_e['engagement_rate']:.2f}%).",
                    new_x="LMARGIN", new_y="NEXT")
     pdf.ln(2)
@@ -690,7 +695,7 @@ def _month_top_videos(data, months):
     life = data.get("lifetime") or {}
     for df in (life.get("top"), data.get("videos"), data.get("recent")):
         if df is not None and not getattr(df, "empty", True) and "published" in df:
-            frames.append(df[["title", "published", "views"]] if "title" in df else None)
+            frames.append(df[["title", "published"]].assign(views=df["views"] - (df["ad_views"].fillna(0) if "ad_views" in df else 0)) if "title" in df else None)
     frames = [f for f in frames if f is not None]
     if not frames:
         return {}
@@ -705,13 +710,18 @@ def _month_top_videos(data, months):
 
 def _yearly_chart(y):
     x = pd.to_datetime(y["month"])
-    hrs = y["watch_hours"]
-    top3 = set(hrs.nlargest(3).index)
+    hrs, own = y["watch_hours"], organic.hours(y)
+    ads = not own.equals(hrs)
+    top3 = set(own.nlargest(3).index)
     peak_c = ACCENT
     colors = [[c / 255 for c in (peak_c if i in top3 else NAVY)] for i in y.index]
     fig, ax = plt.subplots(figsize=(8, 2.8), dpi=160)
-    ax.bar(x.dt.strftime("%b %y"), hrs, color=colors, width=0.7)
-    ax.set_title("Monthly watch time (hours) — peak months highlighted", loc="left", fontsize=10,
+    if ads:
+        ax.bar(x.dt.strftime("%b %y"), hrs, color="#C9D6EE", width=0.7, label="From ads")
+    ax.bar(x.dt.strftime("%b %y"), own, color=colors, width=0.7)
+    if ads:
+        ax.legend(fontsize=7.5, frameon=False, loc="upper right")
+    ax.set_title("Monthly watch time (hours) — peak months" + (" without ads" if ads else "") + " highlighted", loc="left", fontsize=10,
                  color="#112A8C", fontweight="bold")
     for sp in ("top", "right"):
         ax.spines[sp].set_visible(False)
@@ -1010,9 +1020,9 @@ def summary_points(data, start, end, voice=None, pitch=False):
 
     y = data.get("yearly")
     if y is not None and not y.empty:
-        top = y.nlargest(3, "watch_hours")
+        top = y.loc[organic.hours(y).nlargest(3).index]
         months = ", ".join(pd.to_datetime(top["month"]).dt.strftime("%b %Y"))
-        pts.append(("Best time to pitch", f"Watch time peaks in {months} (last 12 months)."))
+        pts.append(("Best time to pitch", f"Watch time{' without ads' if organic.hours(y) is not y['watch_hours'] and not organic.hours(y).equals(y['watch_hours']) else ''} peaks in {months} (last 12 months)."))
 
     cw = u.get("content_that_works") or []
     if cw:
@@ -1114,7 +1124,7 @@ def brand_fit(data, voice=None):
                                                           "measure clicks and sales."))
     y = data.get("yearly")
     if y is not None and not y.empty:
-        top = y.nlargest(3, "watch_hours")
+        top = y.loc[organic.hours(y).nlargest(3).index]
         months = ", ".join(pd.to_datetime(top["month"]).dt.strftime("%B"))
         formats.append(("Seasonal series", f"A short series timed to the channel's peak months ({months})."))
     return cats, formats
@@ -1398,6 +1408,8 @@ def _fmt_list_table(pdf, rows, cross_titles, shorts, today, metric_label="Views"
     if any(_posted(v["published"]) for v in rows):
         spec.append(("Posted", "L", 0.11, lambda v: _posted(v["published"]) or "—"))
     spec.append((metric_label, "R", 0.13, views_cell))
+    if any(v.get("ad_views", 0) >= .01 * v["views"] and v["views"] for v in rows):
+        spec.append(("No ads", "R", 0.11, lambda v: "—" if proc[id(v)] or "views_without_ads" not in v else _n(v["views_without_ads"])))
     if shorts:
         if has("pct_viewed"):
             spec.append(("% view", "R", 0.09, opt("pct_viewed", lambda x: f"{round(x)}%")))
@@ -1428,6 +1440,15 @@ def _fmt_list_table(pdf, rows, cross_titles, shorts, today, metric_label="Views"
         body.append(tuple(row))
     _table(pdf, headers, body, widths, aligns, wrap=(headers.index("Video"),))
     pdf.ln(1)
+
+
+def _ad_led(pdf, rows):
+    """Names the videos whose big numbers were bought, so nobody plans the next upload around them."""
+    if not rows:
+        return
+    _bullets(pdf, "Big numbers because of ads (not used for the advice)",
+             [f"{v['title']}: {_n(v['views'])} views {'in this period' if v['counted'] == 'this period' else 'of all time'}, {v['ad_views'] / v['views']:.0%} from ads. "
+              f"{_n(v['views_without_ads'])} came without them." for v in rows])
 
 
 def _posted(s):
@@ -1468,6 +1489,7 @@ def _sec_format(pdf, data, label, num):
     _heading(pdf, f"Top {len(top_period)} in this period" if top_period else "Top videos in this period", RED)
     _fmt_list_table(pdf, top_period, {t: "Also an all-time top video" for t in period_titles & all_titles},
                     shorts, today, "Views (period)")
+    _ad_led(pdf, lists.get("ad_led"))
     if pdf.get_y() > 215:
         pdf.add_page()
     _heading(pdf, f"Latest {'Shorts' if shorts else 'long-form'} uploads in this period", RED)
@@ -1476,6 +1498,8 @@ def _sec_format(pdf, data, label, num):
     pdf.set_text_color(*GREY)
     pdf.cell(0, 4, "Videos under 3 days old show \u201cProcessing\u201d and are left out of the summary.",
              new_x="LMARGIN", new_y="NEXT")
+    if any("ad_views" in v for v in all_time + top_period):
+        pdf.cell(0, 4, "The top lists are ranked by views that did not come from ads.", new_x="LMARGIN", new_y="NEXT")
     # analysis + actions: prefer AI (data['advice'][label]); fall back to data['diag']
     adv = (data.get("advice") or {}).get(label) or {}
     block = _diag(data, "shorts" if shorts else "long_form")
@@ -1570,14 +1594,16 @@ def _sec_trends(pdf, data):
         pdf.image(_yearly_chart(y), w=pdf.w - 30)
         pdf.ln(1)
         months = pd.to_datetime(y["month"])
-        avg = y["watch_hours"].mean() or 1
-        top = y["watch_hours"].nlargest(3)
-        low_i = y["watch_hours"].idxmin()
-        peaks = ", ".join(f"{months[i]:%b %Y} ({y['watch_hours'][i] / avg - 1:+.0%})" for i in top.index)
+        hrs = organic.hours(y)
+        plain = hrs.equals(y["watch_hours"])
+        avg = hrs.mean() or 1
+        top = hrs.nlargest(3)
+        low_i = hrs.idxmin()
+        peaks = ", ".join(f"{months[i]:%b %Y} ({hrs[i] / avg - 1:+.0%})" for i in top.index)
         block = _diag(data, "trends_monthly")
         if not block.get("tells"):
-            tells = [f"Strongest months: {peaks} vs the monthly average.",
-                     f"Quietest month: {months[low_i]:%b %Y} ({y['watch_hours'][low_i] / avg - 1:+.0%})."]
+            tells = [f"Strongest months{'' if plain else ', leaving out watch time from ads'}: {peaks} vs the monthly average.",
+                     f"Quietest month: {months[low_i]:%b %Y} ({hrs[low_i] / avg - 1:+.0%})."]
             tops = _month_top_videos(data, [m.to_period("M") for m in months[top.index]])
             for m, vids in tops.items():
                 if vids:
@@ -1720,9 +1746,19 @@ def _sec_summary(pdf, data):
     _checked(pdf, data)
 
 
+def ads_note(data):
+    a = data.get("ads_checked") or {}
+    if not a.get("videos"):
+        return ""
+    led = a["led"]
+    return (f"Ad views were measured for {a['videos']:,} videos and left out when ranking them"
+            + (f"; {led} got most of {'its' if led == 1 else 'their'} views from ads. " if led else ". ")
+            + "Views that YouTube added later because an ad made a video better known can't be separated. ")
+
+
 def checked_note(data):
     n = (data.get("checks") or {}).get("facts")
-    return (f"Before this report was released, {n:,} numbers and video titles in the written advice were compared with YouTube's data. "
+    return ads_note(data) + (f"Before this report was released, {n:,} numbers and video titles in the written advice were compared with YouTube's data. "
             "The advice itself is written by AI, so use your judgement before a big change.") if n else ""
 
 
@@ -1855,8 +1891,9 @@ def plain_summary(data):
     if org is not None:
         first += f" Ads brought {_paid_share(data):.0%} of them. Without ads there were {_n(org)} views{move('organic')}."
     vids = [v for x in (data.get("strategy_lists") or {}).values() for v in x.get("top_period", [])]
+    led = [v for x in (data.get("strategy_lists") or {}).values() for v in x.get("ad_led", []) if v.get("counted") == "this period"]
     best = max(vids, key=lambda v: v.get("views_without_ads", v["views"]), default=None)
-    paid = max((v for v in vids if v.get("ad_views", 0) >= .5 * max(v["views"], 1)), key=lambda v: v["views"], default=None)
+    paid = max((v for v in vids + led if v.get("ad_views", 0) >= .5 * max(v["views"], 1)), key=lambda v: v["views"], default=None)
     second = ""
     if paid:
         second = (f"The most viewed video, '{paid['title']}', got {_n(paid['ad_views'])} of its {_n(paid['views'])} views from ads, "
@@ -1913,13 +1950,15 @@ def report_facts(data, start, end):
     sl = data.get("strategy_lists") or {}
     if sl:
         def topn(label, key):
-            return [{k: v[k] for k in ("title", "views", "ad_views", "views_without_ads") if k in v} for v in (sl.get(label, {}).get(key, []) or [])[:5]]
+            return [{k: v[k] for k in ("title", "views", "ad_views", "views_without_ads", "pct_viewed_without_ads") if k in v} for v in (sl.get(label, {}).get(key, []) or [])[:5]]
         f["top_longform_all_time"] = topn("Long-form", "all_time")
         f["top_shorts_all_time"] = topn("Shorts", "all_time")
         f["recent_longform_uploads"] = topn("Long-form", "recent")
         f["recent_shorts_uploads"] = topn("Shorts", "recent")
         f["top_longform_this_period"] = topn("Long-form", "top_period")
         f["top_shorts_this_period"] = topn("Shorts", "top_period")
+        if any(x.get("ad_led") for x in sl.values()):
+            f["big_only_because_of_ads"] = topn("Long-form", "ad_led") + topn("Shorts", "ad_led")
     tr = data.get("traffic")
     if tr is not None and not tr.empty:
         tot = tr["views"].sum() or 1
@@ -2120,14 +2159,16 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
         _section(pdf, "12-month trend (last 12 full months)")
         pdf.image(_yearly_chart(y), w=pdf.w - 30)
         months = pd.to_datetime(y["month"])
-        top = y["watch_hours"].nlargest(3)
-        avg = y["watch_hours"].mean() or 1
-        low_i = y["watch_hours"].idxmin()
+        hrs = organic.hours(y)
+        plain = hrs.equals(y["watch_hours"])
+        top = hrs.nlargest(3)
+        avg = hrs.mean() or 1
+        low_i = hrs.idxmin()
         pdf.set_font("Noto", size=9)
         pdf.set_text_color(30, 30, 30)
-        peaks = ", ".join(f"{months[i]:%b %Y} ({y['watch_hours'][i] / avg - 1:+.0%})" for i in top.index)
-        pdf.multi_cell(0, 5, f"Peak months by watch time: {peaks} vs the monthly average. "
-                             f"Quietest month: {months[low_i]:%b %Y} ({y['watch_hours'][low_i] / avg - 1:+.0%}). "
+        peaks = ", ".join(f"{months[i]:%b %Y} ({hrs[i] / avg - 1:+.0%})" for i in top.index)
+        pdf.multi_cell(0, 5, f"Peak months by watch time{'' if plain else ' without ads'}: {peaks} vs the monthly average. "
+                             f"Quietest month: {months[low_i]:%b %Y} ({hrs[low_i] / avg - 1:+.0%}). "
                              f"Total over 12 months: {_n(y['views'].sum())} views, {_n(y['watch_hours'].sum())} watch hours.",
                        new_x="LMARGIN", new_y="NEXT")
 
@@ -2209,7 +2250,12 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
                      _dur(r["averageViewDuration"]), _dur(r.get("length")), _n(max(0, r["likes"])),
                      _n(r["subscribersGained"]))
                     for i, (_, r) in enumerate(df.head(10).iterrows())]
-            _table(pdf, ["#", "Video", "Views", "Watch hrs", "Avg view", "Length", "Likes", "Subs +"], rows,
+            if "ad_views" in df and (df["ad_views"].fillna(0) >= .01 * df["views"]).any():      # show it where it changes the picture
+                rows = [(*r[:3], _n(x["views"] - x["ad_views"]) if x["ad_views"] == x["ad_views"] else "–", *r[4:]) for r, (_, x) in zip(rows, df.head(10).iterrows())]
+                third = "No ads"
+            else:
+                third = "Watch hrs"
+            _table(pdf, ["#", "Video", "Views", third, "Avg view", "Length", "Likes", "Subs +"], rows,
                    [full * .05, full * .39, full * .11, full * .1, full * .08, full * .08, full * .09, full * .1],
                    ["L", "L", "R", "R", "R", "R", "R", "R"])
         pdf.set_font("Noto", size=7.5)

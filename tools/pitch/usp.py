@@ -5,7 +5,7 @@ import json
 import pandas as pd
 from googleapiclient.errors import HttpError
 
-from tools.pitch import voice
+from tools.pitch import organic, voice
 from tools.pitch import youtube_data as yd
 
 METRICS = ("views,estimatedMinutesWatched,averageViewPercentage,likes,comments,shares,subscribersGained")
@@ -43,12 +43,28 @@ def lifetime_data(creds, channel_id, channel_info):
     return out
 
 
+def _best(life):
+    """The 50 videos the USP is built on, by the views they earned without ads."""
+    return organic.ranked(life["top"]).head(50)
+
+
+def _own(r):
+    a = r.get("ad_views")
+    return int(r["views"]) - (int(a) if a is not None and a == a else 0)
+
+
+def _ads(r):
+    """What to tell the AI about ads on this video."""
+    s = organic.share(r)
+    return "" if s < .1 else f' | {s:.0%} of its views were bought with ads and are not counted here' + (" (AD-LED)" if s >= organic.LED else "")
+
+
 def _prompt(title, stats, life):
-    top = life["top"].head(50)
+    top = _best(life)
     rows = "\n".join(
         f'{i + 1}. "{r["title"]}" | {r["format"]} | {int(r["length"] or 0)}s | posted {r["published"]} | '
-        f'views={int(r["views"])} | viewed={r["averageViewPercentage"]:.0f}% | engagement={r["engagement_rate"]}% | '
-        f'subs+={int(r["subscribersGained"])}'
+        f'views={_own(r)} | viewed={r["averageViewPercentage"]:.0f}% | engagement={r["engagement_rate"]}% | '
+        f'subs+={int(r["subscribersGained"])}{_ads(r)}'
         for i, (_, r) in enumerate(top.iterrows()))
     fm = life.get("formats")
     fm_txt = ", ".join(f'{r.iloc[0]}: {int(r["views"]):,} views, {int(r["subscribersGained"]):,} subs'
@@ -68,10 +84,11 @@ def _prompt(title, stats, life):
             f"Channel: {stats.get('subscriberCount', '?')} subscribers, {stats.get('viewCount', '?')} lifetime views, "
             f"{stats.get('videoCount', '?')} videos, data since {life['since']}.\n"
             f"Lifetime views by format: {fm_txt}.\n\n"
-            f"Top {len(top)} videos of all time (views, % of video watched, engagement = likes+comments+shares / views, "
+            f"Top {len(top)} videos of all time, by views that did not come from ads (views, % of video watched, engagement = likes+comments+shares / views, "
             f"subscribers gained):\n{rows}\n\n"
             "Group the videos into 3-6 content categories from their titles, and judge what works using views, "
-            "engagement, % watched and subscribers gained. Use only this data; don't invent facts.\n\n"
+            "engagement, % watched and subscribers gained. Use only this data; don't invent facts. "
+            "A video marked AD-LED got most of its views from ads: never use it as a strength, an example or proof of what works.\n\n"
             "Return ONLY a JSON object with exactly this structure (no markdown):\n"
             f"{json.dumps(schema, indent=1)}\n\n3-5 strengths. Write in English. Be specific and concise.")
 
@@ -82,10 +99,14 @@ def analyse(title, stats, life, api_key, model=None):
     data = voice.ask_json(_prompt(title, stats, life), api_key, model, max_tokens=3000)
     for k in ("strengths", "content_that_works", "best_for_brands", "watch_outs"):
         data.setdefault(k, [])
-    views = [int(v) for v in life["top"].head(50)["views"]]          # the share is added up here, never taken from the AI
+    best = _best(life)
+    views = [_own(r) for _, r in best.iterrows()]          # the share is added up here, never taken from the AI
     for c in data["content_that_works"]:
         mine = {n for n in c.pop("video_numbers", []) if isinstance(n, int) and 1 <= n <= len(views)}
         c["share_of_top_views_pct"] = round(100 * sum(views[n - 1] for n in mine) / (sum(views) or 1)) if mine else None
+        led = {str(r["title"]) for _, r in best.iterrows() if organic.share(r) >= organic.LED}
+        c["examples"] = [x for x in c.get("examples", []) if not any(str(x).strip() and str(x).strip() in t for t in led)]
+    data["without_ads"] = any(organic.share(r) >= .1 for _, r in best.iterrows())
     data.setdefault("usp", "")
     data.setdefault("formats", "")
     return data

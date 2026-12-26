@@ -4,7 +4,7 @@ import json
 
 import pandas as pd
 
-from tools.pitch import voice
+from tools.pitch import organic, voice
 from tools.pitch import youtube_data as yd
 
 SETTLE_DAYS = 3        # YouTube Analytics needs ~2-3 days before a new upload's numbers are reliable
@@ -63,6 +63,11 @@ def performance(creds, channel_id, n=FETCH):
     return df
 
 
+def _ads(r):
+    s = organic.share(r)
+    return "" if s < .1 else f' (of these, {int(r["ad_views"])} came from paid ads, {int(r["views"] - r["ad_views"])} did not)'
+
+
 def _prompt(channel_title, df, comments):
     by_vid = {}
     for c in sorted(comments, key=lambda c: -c["likes"]):
@@ -74,7 +79,7 @@ def _prompt(channel_title, df, comments):
                           for c in cs) or "  (no comments)"
         status = " | PROCESSING (uploaded in the last 3 days; numbers incomplete)" if r.get("processing") else ""
         blocks.append(f'VIDEO id={r["video"]} | "{r["title"]}" | {r["format"]} | published {r["published"]} | '
-                      f'views={int(r["views"])} | engagement={r["engagement_rate"]}% | '
+                      f'views={int(r["views"])}{_ads(r)} | engagement={r["engagement_rate"]}% | '
                       f'avg viewed={r["averageViewPercentage"]:.0f}%{status}\n{lines}')
     schema = {
         "videos": [{"video": "id", "summary": "1-2 sentences: what viewers say about this video",
@@ -93,7 +98,8 @@ def _prompt(channel_title, df, comments):
             "Rules: one entry per VIDEO in the same order, using its id. Write in English. Sentiment adds to 100. "
             "For a video with no comments set summary to 'No comments yet', empty lists and sentiment {}. "
             "Takeaways must compare videos using the numbers given (views, engagement, % viewed) and the comments. "
-            "Never judge a PROCESSING video by its numbers - they are incomplete. "
+            "Views from paid ads don't show what viewers want: compare videos by the views that did not come from ads, and never suggest "
+            "making more of something because of ad views. Never judge a PROCESSING video by its numbers - they are incomplete. "
             "brand_takeaways must not name a 'weakest' video or mention low numbers; avoid marketing hype "
             "(no 'amazing', 'incredible'). Be specific.\n\n" + "\n\n".join(blocks))
 

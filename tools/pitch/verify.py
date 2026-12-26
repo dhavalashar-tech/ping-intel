@@ -12,7 +12,7 @@ import json
 import logging
 import re
 
-from tools.pitch import report, voice
+from tools.pitch import organic, report, voice
 
 log = logging.getLogger("ping_intel")
 QUOTE = re.compile(r"(?<!\w)['\u2018\"\u201c](.+?)['\u2019\"\u201d](?!\w)")
@@ -25,6 +25,9 @@ SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "lakh": 
 ADS = re.compile(r"\b(ads?|paid|promot\w+|bought|advert\w*)\b", re.I)
 STOP = re.compile(r"\b(?:stop|drop|avoid|pause|skip|quit)\b([^.;:!?]*)", re.I)
 RETENTION = re.compile(r"\b(view(?:ed|ers)|held|hold|kept|watch\w*|retention)\b", re.I)
+MORE = re.compile(r"\b(more|again|repeat\w*|cop(?:y|ies|ying)|another|similar|follow[- ]?ups?|sequels?|series|replicat\w*|double down|build on|recreat\w*|"
+                  r"model|formula|template|like (?:this|it|that|these)|such as|same (?:style|format|idea|kind))\b", re.I)
+NOT = re.compile(r"\b(don't|do not|not|never|stop|avoid|instead of|rather than|without ads|before|check|test|pause|cut|review)\b", re.I)
 COMMON = set("video videos short shorts long form longform recipe recipes upload uploads uploading title titles titled hashtag hashtags making posting "
              "make more less this that with from into your them they than and the for one two three dish dishes multi seasonal special offs like "
              "bundling using adding labels label same style new old viewers channel content format until instead".split())
@@ -84,13 +87,13 @@ class Facts:
             for rows in lst.values():
                 for v in rows:
                     self._video(v["title"], [v.get(k) for k in ("views", "subs", "shares", "saves", "ad_views", "views_without_ads")],
-                                [v.get("pct_viewed"), v.get("engagement")], v)
+                                [v.get("pct_viewed"), v.get("engagement"), v.get("pct_viewed_without_ads")], v)
         for f in (life.get("top"), data.get("videos"), data.get("recent")):
             if f is None or getattr(f, "empty", True) or "title" not in f:
                 continue
             for _, r in f.iterrows():
-                self._video(r["title"], [r.get(k) for k in ("views", "subscribersGained", "shares", "likes", "comments")],
-                            [r.get("averageViewPercentage"), r.get("engagement_rate")], r)
+                self._video(r["title"], [r.get(k) for k in ("views", "subscribersGained", "shares", "likes", "comments", "ad_views", "own_views")],
+                            [r.get("averageViewPercentage"), r.get("engagement_rate"), r.get("own_pct_viewed")], r)
 
     def _frame(self, f):
         if f is None or getattr(f, "empty", True):
@@ -124,7 +127,7 @@ class Facts:
                 self.clocks.add(round(x))
 
     def _video(self, title, counts, pcts, row):
-        v = self.videos.setdefault(" ".join(_words(title)), {"title": str(title), "counts": set(), "pcts": set(), "ads": 0.0, "paid": 0})
+        v = self.videos.setdefault(" ".join(_words(title)), {"title": str(title), "counts": set(), "pcts": set(), "ads": 0.0, "paid": 0, "earned": False})
         num = lambda a: {float(x) for x in a if x is not None and x == x}  # noqa: E731
         v["counts"] |= num(counts)
         v["pcts"] |= num(pcts)
@@ -133,6 +136,18 @@ class Facts:
         ad = row.get("ad_views")
         if ad is not None and ad == ad and row.get("views"):
             v["ads"], v["paid"] = max(v["ads"], float(ad) / float(row["views"])), int(ad)
+
+    def named(self, text: str) -> list[dict]:
+        """Ad-led videos this text talks about, in quotes or not: 'more recipes like 3 batters 1 dosa'."""
+        stem = lambda w: w[:-1] if len(w) > 3 and w.endswith("s") else w  # noqa: E731
+        has, out = {stem(w) for w in _words(text)}, []
+        for v in self.videos.values():
+            if v["ads"] < .5:
+                continue
+            key = [stem(w) for w in _words(re.split(r"[|:#(\u2013\u2014]| - ", v["title"])[0]) if w not in COMMON and stem(w) not in COMMON]
+            if len(key) >= 2 and set(key) <= has:
+                out.append(v)
+        return out
 
     def find(self, quoted: str) -> list[dict]:
         q = _words(quoted)
@@ -212,6 +227,12 @@ def examine(text: str, kind: str, f: Facts) -> tuple[list[tuple[str | None, str]
         if unknown and (kind != "do" or n) and len(_words(unknown[0])) > 1 and not (kind == "do" and hits):
             out.append((s, f"no video called '{unknown[0]}' is in the data"))
     bought = [v for q in QUOTE.findall(text) for v in f.find(q) if v["ads"] >= .5]
+    bought += [v for v in f.named(text) if v not in bought]
+    copied = next((v for v in bought if not v["earned"] and any(MORE.search(QUOTE.sub(" ", s)) and not NOT.search(QUOTE.sub(" ", s))
+                                                               for s in sentences(text) if any(v in f.find(q) for q in QUOTE.findall(s)) or v in f.named(s))), None)
+    if copied and kind in ("do", "good", "say"):
+        out.append((None, f"it suggests more of '{copied['title']}', but ads bought {copied['ads']:.0%} of that video's views and it isn't among the best without them"))
+        return out, seen
     if bought and not ADS.search(QUOTE.sub(" ", text)):
         v = bought[0]
         why = f"ads bought {v['ads']:.0%} of the views of '{v['title']}'"
@@ -341,8 +362,8 @@ def _source(data: dict, start, end) -> str:
     src = {"facts": report.report_facts(data, start, end), "videos": data.get("strategy_lists")}
     top = (data.get("lifetime") or {}).get("top")
     if top is not None and not top.empty:
-        cols = [c for c in ("title", "format", "published", "views", "averageViewPercentage", "engagement_rate", "subscribersGained") if c in top]
-        src["best_ever"] = json.loads(top[cols].head(50).to_json(orient="records"))
+        cols = [c for c in ("title", "format", "published", "views", "averageViewPercentage", "engagement_rate", "subscribersGained", "ad_views", "own_views", "own_pct_viewed") if c in top]
+        src["best_ever"] = json.loads(organic.ranked(top)[cols].head(50).to_json(orient="records"))
     return json.dumps(src, ensure_ascii=False)
 
 

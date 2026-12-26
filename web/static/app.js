@@ -537,7 +537,7 @@ function caseForm(n, d, job) {
 }
 
 const sub = (t, a) => a && a.length ? h('div', null, h('h3', null, t), bullets(a)) : null;
-const vids = (t, a, real) => a.length ? h('div', null, h('h3', { style: 'margin-bottom:6px' }, t), h('table', null, h('tbody', null, a.map(v => h('tr', null, h('td', null, real && v.video ? h('a.vid', { href: watch(v.video), target: '_blank', rel: 'noopener' }, thumb(v.video), h('span', null, v.title)) : v.title), h('td', { style: 'text-align:right;white-space:nowrap' }, num(v.views), v.ad_views >= .3 * v.views && v.views && h('div.small.soft', null, `${Math.round(100 * v.ad_views / v.views)}% from ads`))))))) : null;
+const vids = (t, a, real) => a.length ? h('div', null, h('h3', { style: 'margin-bottom:6px' }, t), h('table', null, h('tbody', null, a.map(v => h('tr', null, h('td', null, real && v.video ? h('a.vid', { href: watch(v.video), target: '_blank', rel: 'noopener' }, thumb(v.video), h('span', null, v.title)) : v.title), h('td', { style: 'text-align:right;white-space:nowrap' }, num(v.views_without_ads ?? v.views), v.ad_views >= .3 * v.views && v.views && h('div.small.soft', null, `${num(v.views)} with ads`))))))) : null;
 function channelReport(d) {
   const top = Math.max(...d.daily.map(x => x[1]), 1), k = d.takeaways, b = d.brandfit, peak = d.daily.find(x => x[1] === top);
   const V = { 'strong fit': 'good', 'partial fit': 'mid', 'not a fit': 'bad' };
@@ -553,7 +553,8 @@ function channelReport(d) {
     d.points.length ? block('The channel in short', h('table', null, h('tbody', null, d.points.map(([a, t]) => h('tr', null, h('td', { style: 'width:30%' }, h('b', null, a)), h('td', null, t)))))) : null,
     Object.entries(d.lists || {}).map(([f, l]) => (l.top.length || l.latest.length) && h('section.stack', null, h('h2', null, f),
       (d.advice?.[f]?.analysis) && h('p', null, d.advice[f].analysis),
-      h('div.cols', null, vids('Most viewed in this period', l.top, !d.sample), vids('Latest uploads', l.latest, !d.sample)),
+      h('div.cols', null, vids(l.top.some(v => 'ad_views' in v) ? 'Best in this period, without ads' : 'Most viewed in this period', l.top, !d.sample), vids('Latest uploads', l.latest, !d.sample)),
+      l.ads?.length ? h('div.note', null, h('b', null, 'Big numbers because of ads'), h('p', null, 'Not used for the advice below.'), h('ul.bul', null, l.ads.map(v => h('li', null, `${v.title}: ${num(v.views)} views ${v.counted === 'this period' ? 'in this period' : 'of all time'}, ${Math.round(100 * v.ad_views / v.views)}% from ads`)))) : null,
       d.advice?.[f]?.actions?.length ? h('div', null, h('h3', null, 'What to do'), bullets(d.advice[f].actions)) : null)),
     d.traffic?.length ? block('Where viewers come from', h('div', null, d.traffic.map(([n, p]) => h('div.bar', null, h('span', null, n), h('div.meter', null, h('i', { style: `width:${Math.max(1, p)}%` })), h('b', null, p + '%'))))) : null,
     Object.entries(d.voices || {}).map(([f, v]) => h('section.stack', null, h('h2', null, `What viewers say: ${f}`), h('p', null, v.summary),

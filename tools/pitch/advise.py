@@ -3,7 +3,7 @@ and what performs now — per format — and turn it into concrete action points
 """
 import json
 
-from tools.pitch import voice as _v
+from tools.pitch import organic, voice as _v
 
 
 def _short(t, n=90):
@@ -28,6 +28,9 @@ def _vid(r, views_key="views"):
             return 0
     ads = r.get("ad_views")
     paid = {} if ads is None or ads != ads else {"ad_views": int(ads), "views_without_ads": max(v - int(ads), 0)}
+    own = r.get("own_pct_viewed")
+    if paid and own is not None and own == own:
+        paid["pct_viewed_without_ads"] = round(float(own))
     return {
         "video": str(r.get("video", "")),
         "title": _short(str(r.get("title") or r.get("video", ""))),
@@ -48,24 +51,29 @@ def _is_short(series):
 
 
 def build_lists(lifetime_top, period_videos, recent_df, start, end):
-    """-> {"Shorts": {all_time, recent, top_period}, "Long-form": {...}} (plain dicts, top 10 each)."""
+    """-> {"Shorts": {all_time, recent, top_period, ad_led}, "Long-form": {...}} (plain dicts, top 10 each).
+    The top lists are ranked by the views each video earned without ads. ad_led: videos that are near the top by total
+    views only because ads paid for them."""
     s, e = str(start)[:10], str(end)[:10]
     out = {}
     for label, want_short in (("Shorts", True), ("Long-form", False)):
-        at, tp, rc = [], [], []
+        at, tp, rc, ads = [], [], [], {}
         if lifetime_top is not None and not lifetime_top.empty and "format" in lifetime_top:
             d = lifetime_top[_is_short(lifetime_top["format"]) == want_short]
-            at = [_vid(r) for _, r in d.head(10).iterrows()]
+            at = [_vid(r) for _, r in organic.ranked(d).head(10).iterrows()]
+            ads |= {r["video"]: {**_vid(r), "counted": "all time"} for r in organic.led(d)}
         if period_videos is not None and not period_videos.empty and "format" in period_videos:
             d = period_videos[_is_short(period_videos["format"]) == want_short]
-            d = d.sort_values("views", ascending=False)
-            tp = [_vid(r) for _, r in d.head(10).iterrows()]
+            tp = [_vid(r) for _, r in organic.ranked(d.sort_values("views", ascending=False)).head(10).iterrows()]
+            for r in organic.led(d):
+                ads.setdefault(r["video"], {**_vid(r), "counted": "this period"})
         if recent_df is not None and not recent_df.empty and "format" in recent_df:
             d = recent_df[_is_short(recent_df["format"]) == want_short].copy()
             pub = d["published"].astype(str).str[:10]
             d = d[(pub >= s) & (pub <= e)].sort_values("published", ascending=False)
             rc = [_vid(r) for _, r in d.head(10).iterrows()]
-        out[label] = {"all_time": at, "recent": rc, "top_period": tp}
+        out[label] = {"all_time": at, "recent": rc, "top_period": tp,
+                      "ad_led": sorted(ads.values(), key=lambda v: -v["views"])[:5]}
     return out
 
 
@@ -75,10 +83,12 @@ def has_data(lists):
 
 PROMPT = """You are a YouTube strategist advising a creator. The reporting period is {start} to {end}.
 
-For each format (Shorts and Long-form) you get three lists of the creator's own videos:
-- all_time: their best-ever videos by lifetime views (what the audience loved most)
+For each format (Shorts and Long-form) you get lists of the creator's own videos:
+- all_time: their best-ever videos (what the audience loved most)
 - recent: what they actually UPLOADED during this period
-- top_period: what got the most VIEWS during this period (older or newer)
+- top_period: what performed best during this period (older or newer)
+- ad_led: videos with big numbers only because ads paid for the views. These are NOT evidence of what viewers want
+all_time and top_period are already ranked by views WITHOUT ads.
 
 Compare the three for each format and judge: is what they're uploading now aligned with what performs
 best (all-time and this period)? Which themes/styles should they make MORE of, and which to drop?
@@ -86,9 +96,11 @@ best (all-time and this period)? Which themes/styles should they make MORE of, a
 WRITING RULES (important — this report is read by the creator and is paid for):
 - Be PRECISE, never vague. Name the actual video titles and the actual numbers (views, % viewed). Write
   "'Shankarpali' still pulls 1.3M views three years on" — not "your older videos do well".
-- ADS: "ad_views" is how many of a video's views came from paid ads. Never call a video a success, a winner or a
-  model to copy because of views that ads bought. Say plainly when ads drove it, and judge it by "views_without_ads"
-  and by % viewed. If ads brought most of the period's views, say so.
+- ADS: "ad_views" is how many of a video's views came from paid ads. Judge every video ONLY by "views_without_ads" and
+  "pct_viewed_without_ads" when they are given. Never recommend making more of, repeating or copying a video, dish, topic
+  or format because of a video that ads carried (the ad_led ones), and never call one a success or a winner. Say plainly
+  when ads drove a number. A low engagement or % viewed can simply mean ads brought people who didn't choose the video.
+  If ads brought most of the period's views, say so.
 - Don't contradict yourself: never advise making more of something you tell them to stop, in any section.
 - Call a video a compilation or multi-dish only if its title lists several dishes. Write dates like "12 Sep 2026".
 - Talk like a person to the creator, warm and direct. No corporate filler, no hype words ("leverage",
@@ -129,9 +141,11 @@ WRITING RULES (this is paid, and read by the creator — get them right):
 - PRECISE, never vague. Use the real numbers and the real video titles from the data. Say "Views jumped
   4x after the 20 Nov ad push but only 2% came from your 472k subscribers" — not "reach grew but
   subscribers are low".
-- ADS: "ad_views" is how many of a video's views came from paid ads. Never call a video a success, a winner or a
-  model to copy because of views that ads bought. Say plainly when ads drove it, and judge it by "views_without_ads"
-  and by % viewed. If ads brought most of the period's views, say so.
+- ADS: "ad_views" is how many of a video's views came from paid ads. Judge every video ONLY by "views_without_ads" and
+  "pct_viewed_without_ads" when they are given. Never recommend making more of, repeating or copying a video, dish, topic
+  or format because of a video that ads carried (the ad_led ones), and never call one a success or a winner. Say plainly
+  when ads drove a number. A low engagement or % viewed can simply mean ads brought people who didn't choose the video.
+  If ads brought most of the period's views, say so.
 - Don't contradict yourself: never advise making more of something you tell them to stop, in any section.
 - Call a video a compilation or multi-dish only if its title lists several dishes. Write dates like "12 Sep 2026".
 - Talk like a person: warm, direct, honest. No corporate filler, no hype words, no empty praise.
@@ -184,6 +198,7 @@ the answer is no — a wrong match wastes the brand's money. Example of the reas
 is women under 25 and the brand sells men's shaving razors, that is NOT a fit, and you say so plainly.
 
 WRITING RULES:
+- "paid_share" is the part of the period's views that came from ads. Don't present those views as the creator's reach.
 - Precise, with the real numbers. "61% of viewers are women aged 25-44" — not "mostly female".
 - Each decoded point ties a specific metric to what it means for this brand.
 - Plain, honest, human language. No hype.

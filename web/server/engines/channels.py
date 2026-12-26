@@ -11,7 +11,7 @@ import threading
 import pandas as pd
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
-from tools.pitch import advise, db, reach, recent, report, usp, verify, voice
+from tools.pitch import organic, advise, db, reach, recent, report, usp, verify, voice
 from tools.pitch import google_oauth as go
 from tools.pitch import youtube_data as yd
 
@@ -155,14 +155,22 @@ def load(c, row: dict, start: dt.date, end: dt.date, revenue: bool, notes: list)
 
 
 def ad_views(c, data: dict, start: dt.date, end: dt.date) -> None:
-    """How many of the period's top videos' views were bought. Only asked when ads matter on this channel."""
-    v = data["videos"]
-    if v.empty or report.organic_views(data) is None:
-        return
-    v["ad_views"] = float("nan")
-    for i in v.nlargest(12, "views").index:
-        t = yd.run_report(c, start.isoformat(), end.isoformat(), "views", dimensions="insightTrafficSourceType", filters=f"video=={v.at[i, 'video']}")
-        v.at[i, "ad_views"] = 0 if t.empty else float(t[t.iloc[:, 0].astype(str) == "ADVERTISING"]["views"].sum())
+    """How many views of each leading video were bought, for this period, for all time and for the latest uploads. Then ranks
+    the videos by the rest."""
+    today, life, rec = dt.date.today().isoformat(), data.get("lifetime") or {}, data.get("recent")
+    organic.measure_top(c, data["videos"], start.isoformat(), end.isoformat())
+    data["videos"] = organic.ranked(data["videos"])
+    if life.get("top") is not None and not life["top"].empty:
+        organic.measure_top(c, life["top"], life["since"], today, need=25)
+        life["top"] = organic.ranked(life["top"])
+    if rec is not None and not rec.empty:
+        new = rec.head(25).copy()
+        organic.measure_all(c, new, min(new["published"].astype(str)), today)
+        for k in ("ad_views", "own_views", "own_pct_viewed"):
+            rec[k] = new[k].reindex(rec.index)
+    data["ads_checked"] = organic.tally(data["videos"], life.get("top"), rec)
+    if not data["ads_checked"]["videos"] and not data["videos"].empty:
+        raise RuntimeError("no video could be measured")
 
 
 def yearly(c) -> pd.DataFrame:
@@ -175,6 +183,10 @@ def yearly(c) -> pd.DataFrame:
         df = yd.run_report(c, first.isoformat(), last.isoformat(), m, dimensions="month", sort="month")
     if not df.empty:
         df["watch_hours"] = df["estimatedMinutesWatched"] / 60
+        try:
+            organic.add_months(c, df)
+        except HttpError:
+            pass                                       # the trend is still right, only not split by ads
     return df
 
 
@@ -246,7 +258,7 @@ def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: l
         "daily": [] if daily is None or daily.empty else [[str(d), int(v)] for d, v in zip(daily["day"], daily["views"])],
         "voices": {k: {x: v.get(x) for x in ("summary", "sentiment", "themes", "questions", "content_requests", "complaints", "brand_signals", "stats")}
                    for k, v in (voices or {}).items()},
-        "lists": {k: {"top": v["top_period"][:5], "latest": v["recent"][:5]} for k, v in (data.get("strategy_lists") or {}).items()},
+        "lists": {k: {"top": v["top_period"][:5], "latest": v["recent"][:5], "ads": v.get("ad_led", [])} for k, v in (data.get("strategy_lists") or {}).items()},
         "advice": data.get("advice"),
         "traffic": _traffic(data.get("traffic")),
         "notes": notes, "checked": report.checked_note(data),
@@ -300,7 +312,8 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
                         notes.append("Impressions and click-through rate start appearing 1 to 2 days after a channel is first opened here.")
                 elif v is not None:
                     data[k] = v
-            part("Ad views per video", lambda: ad_views(c, data, start, end))
+            say("Separating ad views from real views", .28)
+            part("Ad views per video, so videos are ranked by total views", lambda: ad_views(c, data, start, end))
             voices: dict = {}
             if mode == "diagnosis":
                 lists = advise.build_lists((data.get("lifetime") or {}).get("top"), data["videos"], data.get("recent"), start, end)

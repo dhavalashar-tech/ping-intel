@@ -251,6 +251,10 @@ def test_connect_then_pitch_and_diagnosis(server, monkeypatch):
     d = samples.channel_data()
 
     def rep(cr, s, e, metrics, dimensions=None, filters=None, **k):
+        if filters and filters.startswith("video=="):
+            return d["traffic"].copy()
+        if dimensions == "day,insightTrafficSourceType" and "estimated" in metrics:
+            return d["traffic_daily"].assign(estimatedMinutesWatched=1)
         if s < "2026-11-01" and dimensions in (None, "insightTrafficSourceType"):      # the period before
             assert (s, e) == ("2026-10-04", "2026-10-31")
             return d["prev_totals"] if dimensions is None else d["traffic"][["insightTrafficSourceType", "views"]].copy()
@@ -603,21 +607,125 @@ def test_what_counts_as_a_short_and_the_date(monkeypatch):
     assert report._today() == dt.date(2026, 12, 25)
 
 
-def test_ad_views_are_measured_per_video(monkeypatch):
-    d, v = ad_heavy()
-    d["videos"] = v.drop(columns="ad_views")
+# ---------- ad views must never look like viewers' choice ----------
+def fake_ads(monkeypatch, ads, minutes=lambda v: v * 2):
+    """A pretend YouTube Analytics: ads = {video: (all views, ad views)}. Counts the questions asked."""
     asked = []
 
     def rep(c, s, e, m, dimensions=None, filters=None, **k):
-        asked.append(filters)
-        return pd.DataFrame([{"insightTrafficSourceType": "ADVERTISING", "views": 7}, {"insightTrafficSourceType": "YT_SEARCH", "views": 3}])
+        ids = filters.split("==")[1].split(",")
+        days = (__import__("datetime").date.fromisoformat(e) - __import__("datetime").date.fromisoformat(s)).days + 1
+        assert len(ids) * days <= 50000, "YouTube would refuse this"
+        asked.append(ids)
+        allv, ad = sum(ads[v][0] for v in ids), sum(ads[v][1] for v in ids)
+        rows = [{"insightTrafficSourceType": "YT_SEARCH", "views": allv - ad, "estimatedMinutesWatched": (allv - ad) * 4}]
+        if ad:
+            rows.append({"insightTrafficSourceType": "ADVERTISING", "views": ad, "estimatedMinutesWatched": ad * .2})
+        return pd.DataFrame(rows)
     monkeypatch.setattr(channels.yd, "run_report", rep)
+    return asked
+
+
+def dosa(n=30):
+    """The case that started this: the most viewed video of all got there with ads."""
+    rows = [{"video": "v00", "title": "3 Batters 1 Dosa | Crispy Dosa Hack | IFN", "views": 3_100_000}] + [
+        {"video": f"v{i:02}", "title": f"Home recipe number {i:02}", "views": 900_000 - i * 20_000} for i in range(1, n)]
+    df = pd.DataFrame(rows).assign(format="Long-form", length=600, published="2024-05-01", averageViewPercentage=40.0, engagement_rate=2.0, likes=10, comments=1, shares=1, subscribersGained=5,
+                                   averageViewDuration=100, estimatedMinutesWatched=1000)
+    ads = {r["video"]: (r["views"], 0) for r in rows}
+    ads["v00"], ads["v05"] = (3_100_000, 2_900_000), (800_000, 200_000)
+    return df, ads
+
+
+def test_ranking_leaves_out_ad_views_and_asks_little(monkeypatch):
+    from tools.pitch import advise, organic
+    df, ads = dosa()
+    asked = fake_ads(monkeypatch, ads)
+    organic.measure_top(None, df, "2015-01-01", "2026-12-26")             # eleven years: groups must stay small
+    top = organic.ranked(df)
+    want = sorted(ads, key=lambda v: -(ads[v][0] - ads[v][1]))[:10]
+    assert top["video"].tolist()[:10] == want and "v00" not in want and "v05" not in want[:9]
+    assert len(asked) < 25
+    row = df.set_index("video").loc["v00"]
+    assert row["ad_views"] == 2_900_000 and row["own_views"] == 200_000 and round(row["own_pct_viewed"]) == 40       # 4 of 10 minutes, without the ad viewers
+    lists = advise.build_lists(df, None, None, samples.START, samples.END)["Long-form"]
+    assert "Dosa" not in json.dumps(lists["all_time"]) and lists["ad_led"][0]["title"].startswith("3 Batters") and lists["ad_led"][0]["counted"] == "all time"
+    clean, none = dosa()
+    asked2 = fake_ads(monkeypatch, {v: (x[0], 0) for v, x in none.items()})
+    organic.measure_top(None, clean, "2026-11-01", "2026-11-28")
+    assert len(asked2) == 1 and advise.build_lists(clean, None, None, samples.START, samples.END)["Long-form"]["ad_led"] == []          # no ads: one question, nothing named
+
+
+def test_a_video_below_the_first_page_can_still_win(monkeypatch):
+    from tools.pitch import organic
+    df, ads = dosa(40)
+    for i in range(0, 14):                                               # the first fourteen are nearly all ads
+        ads[f"v{i:02}"] = (ads[f"v{i:02}"][0], ads[f"v{i:02}"][0] * .95)
+    fake_ads(monkeypatch, ads)
+    organic.measure_top(None, df, "2026-11-01", "2026-11-28")
+    assert organic.ranked(df)["video"].tolist()[:10] == [f"v{i}" for i in range(14, 24)]
+
+
+def test_when_youtube_does_not_answer_nothing_is_guessed(monkeypatch):
+    from googleapiclient.errors import HttpError
+    from tools.pitch import organic
+    df, _ = dosa()
+
+    class R(dict):
+        status, reason = 500, "x"
+    monkeypatch.setattr(channels.yd, "run_report", lambda *a, **k: (_ for _ in ()).throw(HttpError(R(), b"{}")))
+    organic.measure_top(None, df, "2026-11-01", "2026-11-28")
+    assert df["ad_views"].isna().all() and organic.led(df) == [] and organic.tally(df) == {"videos": 0, "led": 0}
+
+
+def with_dosa(monkeypatch):
+    from tools.pitch import advise
+    df, ads = dosa()
+    d = samples.channel_data()
+    d["videos"], d["lifetime"] = df.copy(), {**d["lifetime"], "top": df.copy()}
+    ads |= {v: (1000, 0) for v in d["recent"]["video"]}
+    fake_ads(monkeypatch, ads)
     channels.ad_views(None, d, samples.START, samples.END)
-    assert d["videos"]["ad_views"].max() == 7 and asked[0] == "video==" + v.loc[0, "video"] and len(asked) == min(12, len(v))
-    d["traffic"] = d["traffic"][d["traffic"].iloc[:, 0] != "ADVERTISING"]
-    asked.clear()
-    channels.ad_views(None, d, samples.START, samples.END)
-    assert not asked                                                    # no ads worth measuring, no extra calls
+    d["strategy_lists"] = advise.build_lists(d["lifetime"]["top"], d["videos"], d["recent"], samples.START, samples.END)
+    return d
+
+
+def test_advice_to_copy_an_ad_led_video_never_gets_out(monkeypatch):
+    from tools.pitch import verify
+    good = ["Make a follow-up to 'Home recipe number 01', which earned 880,000 views.", "Don't plan more videos like '3 Batters 1 Dosa': ads brought its views."]
+    bad = ["Make more videos like '3 Batters 1 Dosa' this month.", "Film a series in the 3 batters 1 dosa style.", "Ads helped, but repeat '3 Batters 1 Dosa' with new fillings."]
+    d = written(with_dosa(monkeypatch), do=good + bad, working=["3 Batters 1 Dosa is your winning format."])
+    verify.check(d, samples.START, samples.END)
+    kt = d["diag"]["key_takeaways"]
+    assert [x["text"] for x in kt["next_actions"]] == good and kt["working"] == []
+
+
+def test_ai_is_told_and_the_report_says_it(monkeypatch):
+    from tools.pitch import report, usp
+    d = with_dosa(monkeypatch)
+    p = usp._prompt("Ch", {}, d["lifetime"])
+    line = next(x for x in p.splitlines() if "3 Batters" in x)
+    assert "views=200000" in line and "AD-LED" in line and not line.startswith("1.")
+    monkeypatch.setattr(usp.voice, "ask_json", lambda *a, **k: {"content_that_works": [{"category": "Dosa", "video_numbers": [1], "examples": ["3 Batters 1 Dosa", "Home recipe number 01"]}]})
+    u = usp.analyse("Ch", {}, d["lifetime"], "k")
+    assert u["content_that_works"][0]["examples"] == ["Home recipe number 01"] and u["without_ads"]
+    assert "3 Batters" in json.dumps(report.report_facts(d, samples.START, samples.END)["big_only_because_of_ads"])
+    d["diag"] = report.plain_summary(d)
+    assert "3 Batters" in d["diag"]["summary"][1] and not any("Batters" in x for x in d["diag"]["key_takeaways"]["working"])
+    t = pdf_text(channels.build(d, samples.START, samples.END, "diagnosis", {}, {}))
+    assert "Big numbers because of ads (not used for the advice)" in t and "94% from ads" in t and "ranked by views that did not come from ads" in t and "Ad views were measured for" in t
+    s = channels.screen(d, samples.START, samples.END, "diagnosis", {}, {}, [])
+    assert s["lists"]["Long-form"]["ads"] and "Ad views were measured" in s["checked"]
+    json.dumps(s)
+    assert channels.build(d, samples.START, samples.END, "pitch", {}, {"brand": "Tata"})[:4] == b"%PDF"
+
+
+def test_an_ad_campaign_is_not_a_season(monkeypatch):
+    from tools.pitch import organic
+    y = pd.DataFrame({"month": ["2026-01", "2026-02", "2026-03", "2026-04"], "watch_hours": [100.0, 500.0, 200.0, 150.0]})
+    monkeypatch.setattr(channels.yd, "run_report", lambda *a, **k: pd.DataFrame([{"day": "2026-02-10", "insightTrafficSourceType": "ADVERTISING", "views": 9, "estimatedMinutesWatched": 450 * 60}]))
+    organic.add_months(None, y)
+    assert organic.hours(y).tolist() == [100, 50, 200, 150] and organic.hours(y).idxmax() == 2
 
 
 # ---------- the automatic check before a report is released ----------
