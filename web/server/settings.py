@@ -57,8 +57,8 @@ RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET")
 PAYMENTS_LIVE = env("PAYMENTS_LIVE") == "1"           # real money needs this as well as live keys
 
 # Password-free sign-in for a developer's own machine. Ignored on any real address.
-# Creators may ask for missing brands only once the database survives a restart. Until then the form is for the Ping team.
-BRAND_REQUESTS = env("BRAND_REQUESTS") == "1"
+# Creators may ask for missing brands. BRAND_REQUESTS=0 closes the form for them; the Ping team always has it.
+BRAND_REQUESTS = env("BRAND_REQUESTS") != "0"
 DEV_LOGIN = env("DEV_LOGIN") == "1" and urlsplit(BASE_URL).hostname in ("localhost", "127.0.0.1")
 
 TOOLS = {

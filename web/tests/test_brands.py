@@ -81,8 +81,9 @@ def test_website_addresses():
         assert brands.website(bad) == "", bad
 
 
-def test_creators_cannot_ask_until_it_is_opened(server):  # noqa: F811
-    assert S.BRAND_REQUESTS is False
+def test_asking_can_be_closed_for_creators(server, monkeypatch):  # noqa: F811
+    assert S.BRAND_REQUESTS is True                                    # open unless it is switched off
+    monkeypatch.setattr(S, "BRAND_REQUESTS", False)
     c = creator(server)
     r = c.post("/intel/api/brands/request", json={"name": "Closed", "website": "closed.com"}, headers=H)
     assert r.status_code == 403 and c.get("/intel/api/me").json()["ask_brands"] is False and c.get("/intel/api/brands/added").status_code == 200
@@ -91,8 +92,7 @@ def test_creators_cannot_ask_until_it_is_opened(server):  # noqa: F811
     assert c.get("/intel/api/me").json()["ask_brands"] is True
 
 
-def test_a_request_is_checked_and_then_everyone_can_pick_the_brand(server, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(S, "BRAND_REQUESTS", True)
+def test_a_request_is_checked_and_then_everyone_can_pick_the_brand(server):  # noqa: F811
     with store.db() as con:
         con.execute("DELETE FROM brand_requests")
     ask = lambda c, name="Zorvex", site="www.zorvex.in": c.post("/intel/api/brands/request", json={"name": name, "website": site}, headers=H)  # noqa: E731
