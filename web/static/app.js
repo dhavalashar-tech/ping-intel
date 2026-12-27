@@ -265,12 +265,10 @@ function desk(wrongSide) {
   }
   list.append(...all.map(t => h('button', { type: 'button', 'data-id': t.id, 'aria-pressed': 'false', onclick: () => { if (narrow900.matches) location.hash = t.id; else open(t.id).catch(e => toast(e.message)); } },
     svg('ic', '0 0 40 40', ICON[t.id]), h('span', null, h('b', null, t.name), h('span', null, t.line)), h('em', null, leftShort(t.id)))));
-  const lead = tool('audience');
-  const next = isCreator() && h('section.next', null, rings(), h('h2', null, 'Hear what your viewers want next'), h('p', null, 'Paste a video link. We read the comments and tell you what to make, fix and answer.'), h('a.btn.go', { href: '#audience' }, 'Open Audience Notes'), left(lead.id) != null && h('p.small', null, leftText(lead.id, ' runs') + ' this month'));
   show(h('div.wrap.desk' + (isCreator() ? '.mine' : ''), null,
-    h('h1', null, isCreator() ? `${hello()}, Captain` : [`${hello()}, Captain. `, h('span', null, 'What\'s first today?')]),
+    h('h1', null, `${hello()}, Captain. `, h('span', null, 'What\'s first today?')),
     wrongSide && h('p.note', null, 'This account isn\'t on the PING Team, so here\'s your Creator dashboard.'),
-    next, h('div.bench', null, list, box),
+    h('div.bench', null, list, box),
     left('diagnosis') != null && h('p.soft.runs', null, `Your runs reset on ${me.resets}.`, isCreator() && all.some(t => left(t.id) === 0) && [' Need more? ', talk('PING Intel', 'talk')]),
     recent, h('p.small.again', null, h('button.link', { type: 'button', onclick: () => { const c = launchPad(null, () => { desk(false); }); show(c.hero); c.start(); } }, 'Watch the launch again'))));
   const mine = poll;
@@ -671,7 +669,10 @@ const RENDER = {
     const TYPE = { full_reupload: 'Full reupload', translated_or_dubbed: 'Translated or dubbed', clip: 'Clip', compilation: 'Compilation', reaction_or_commentary: 'Reaction or commentary', same_topic_not_copy: 'Same topic, not a copy', unclear: 'Unclear' };
     const foot = h('div');
     const save = () => job.id ? api(`jobs/${job.id}/review`, 'PUT', { decisions: dec, opened: [...opened] }) : Promise.resolve();
-    const redraw = () => { const n = Object.values(dec).filter(v => v === 'yes').length; foot.replaceChildren(n ? caseForm(n, d, job) : h('p.soft', null, 'Open a match, watch it, then mark it. Matches you mark as copies can be sent to Ping Shield.')); };
+    const shield = h('section.shield'), list = h('div', null);
+    const ask = h('a.btn', { href: `mailto:${SUPPORT}?subject=${encodeURIComponent('Ping Shield: copies of my video')}&body=${encodeURIComponent(`Hi Ping Shield team,\n\nI think my video is being reuploaded. Please contact me.\n\nMy video: ${o.title || ''}\n${o.id ? watch(o.id) : ''}\nMy phone number: \n`)}` }, 'Talk to the Ping Shield team');
+    const redraw = () => { const n = Object.values(dec).filter(v => v === 'yes').length; shield.replaceChildren(h('h2', null, 'Want the copies taken down?'), h('p', null, !d.matches.length ? 'Seen a copy that this scan missed? Tell the Ping Shield team.' : n ? `You marked ${n} ${n === 1 ? 'copy' : 'copies'}. Ping Shield checks the rights and files the removal requests.` : 'Watch a match and mark it as a copy. Ping Shield then checks the rights and files the removal requests.'),
+      h('div.row', null, d.matches.length ? h('button.btn.go', { type: 'button', onclick: () => { if (!n) toast('First mark at least one match as a copy.'); (n ? foot : list).scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, n ? `Send ${n} to Ping Shield` : 'Send to Ping Shield') : null, ask)); foot.replaceChildren(n ? caseForm(n, d, job) : h('p.soft', null, 'Open a match, watch it, then mark it. Matches you mark as copies can be sent to Ping Shield.')); };
     const card = m => {
       const v = m.video, w = h('div'), said = Math.max(m.transcript ?? -1, m.transcript_ai ?? -1);
       const draw = () => w.replaceChildren(opened.has(m.id) ? h('div.stack', null,
@@ -689,7 +690,7 @@ const RENDER = {
     redraw();
     return [h('p.lead', null, d.matches.length ? `${d.matches.filter(m => m.band === 'strong').length} strong and ${d.matches.filter(m => m.band === 'possible').length} possible matches in ${st.candidates_found} videos checked` : `No likely copies in the ${st.candidates_found} videos checked`),
       h('p.soft', null, `Original: ${o.channel}, on YouTube ${day(o.published_at)}. First published on ${d.first_platform}${d.first_date ? ', ' + day(d.first_date) : ''}. A score is a signal, not proof: reactions, fair use and licensed reposts are possible.`),
-      h('div', null, d.matches.map(card)), d.matches.length ? foot : null, job.id && d.matches.length ? h('div', null, told('reupload'), h('a', { href: file(job.id, 'csv') }, 'Download all matches (CSV)')) : null];
+      shield, (list.append(...d.matches.map(card)), list), d.matches.length ? foot : null, job.id && d.matches.length ? h('div', null, told('reupload'), h('a', { href: file(job.id, 'csv') }, 'Download all matches (CSV)')) : null];
   },
 
   matcher(d, job) {
