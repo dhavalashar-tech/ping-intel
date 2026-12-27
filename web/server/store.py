@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS copies (job TEXT PRIMARY KEY, email TEXT, tool TEXT, 
   data BLOB, at REAL, made REAL, drive TEXT DEFAULT '', url TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS decisions (job TEXT, tool TEXT, status TEXT, attempts INTEGER, lines INTEGER, facts INTEGER, corrected INTEGER,
   removed INTEGER, reviewed INTEGER, why TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS costs (job TEXT, quota TEXT, status TEXT, calls INTEGER, input INTEGER, output INTEGER, usd REAL, unpriced INTEGER, at REAL);
 CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, ref TEXT, email TEXT, tool TEXT, amount INTEGER, url TEXT, test INTEGER,
   created REAL, status TEXT DEFAULT 'open', paid REAL, payment_id TEXT DEFAULT '', job TEXT DEFAULT '');
 """
@@ -260,6 +261,19 @@ def add_decision(jid: str, d: dict) -> None:
 def list_decisions(n: int = 30) -> list[dict]:
     with db() as c:
         return [dict(r) for r in c.execute("SELECT * FROM decisions ORDER BY at DESC LIMIT ?", (n,))]
+
+
+def add_cost(jid: str, quota: str, status: str, c: dict) -> None:
+    """What a run spent on AI. No name, channel or text, so it may stay for a year."""
+    with db() as con:
+        con.execute("DELETE FROM costs WHERE at<?", (time.time() - 365 * 86400,))
+        con.execute("INSERT INTO costs VALUES (?,?,?,?,?,?,?,?,?)", (jid, quota, status, c["calls"], c["input"], c["output"], c["usd"], c["unpriced"], time.time()))
+
+
+def list_costs() -> list[dict]:
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT quota, COUNT(*) runs, AVG(usd) average, MAX(usd) highest, SUM(usd) total, AVG(calls) calls, SUM(unpriced) unpriced, "
+                                           "SUM(status='failed') failed FROM costs GROUP BY quota ORDER BY quota")]
 
 
 def get_job(jid: str) -> dict | None:

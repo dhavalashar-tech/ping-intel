@@ -1,4 +1,5 @@
 """PDF channel report for Ping Pitch (fpdf2 + matplotlib)."""
+import unicodedata
 import datetime as dt
 import io
 from pathlib import Path
@@ -1866,7 +1867,7 @@ def _brand_fit(pdf, data, brand):
         return
     who = brand.strip() if brand and brand.strip() else "your brand"
     verdict = bf.get("verdict") or "Partial fit"
-    vcolor = {"strong fit": (31, 138, 76), "partial fit": (201, 148, 33),
+    vcolor = {"strong fit": (31, 138, 76), "partial fit": (201, 148, 33), "possible fit": (201, 148, 33),
               "not a fit": (179, 38, 30)}.get(verdict.lower(), (201, 148, 33))
     _section(pdf, f"Is this channel right for {who}?")
     full = pdf.w - pdf.l_margin - pdf.r_margin
@@ -1883,6 +1884,8 @@ def _brand_fit(pdf, data, brand):
     pdf.set_text_color(*NAVY)
     pdf.multi_cell(full - cw - 4, 4.8, bf.get("headline", ""), new_x="LMARGIN", new_y="NEXT")
     pdf.set_y(max(pdf.get_y(), y + 9) + 3)
+    if data.get("fit"):
+        _fit_proof(pdf, data["fit"], full)
     decoded = [d for d in bf.get("decoded", []) if isinstance(d, dict)]
     if decoded:
         _table(pdf, ["What the data shows", f"What it means for {who}"],
@@ -1892,6 +1895,29 @@ def _brand_fit(pdf, data, brand):
     _bullets(pdf, "Why it fits", bf.get("reasons_for", []))
     _bullets(pdf, "Watch-outs for this brand", bf.get("reasons_against", []))
     _bullets(pdf, "Best-matched products", bf.get("best_products", []))
+    if data.get("fit"):
+        _bullets(pdf, "Video ideas, each built on a video that already worked", [f"{x['text']} Built on '{x['title']}' ({x['views']:,} views without ads)." for x in bf.get("ideas", [])])
+        _bullets(pdf, "What viewers wrote, word for word", [f"\u201c{printable(c['text'])}\u201d (on '{c['title']}')" for c in bf.get("quotes", []) if printable(c["text"])])
+        _bullets(pdf, "What to know before you decide", [data["fit"]["limitation"]])
+        _bullets(pdf, "Next step", [f"Contact {data['fit']['contact']} to plan the campaign for {who}."])
+    pdf.ln(1)
+
+
+def printable(text):
+    """A comment for the PDF: without emoji, and only when the report's fonts have all its letters."""
+    t = " ".join("".join(c for c in str(text) if unicodedata.category(c) not in ("So", "Sk", "Cs", "Cn") and c not in "\ufe0f\u200d").split())
+    return t if t and all(ord(c) < 0x250 or 0x900 <= ord(c) <= 0x97f or 0x1e00 <= ord(c) <= 0x1eff or 0x2010 <= ord(c) <= 0x203a for c in t) else ""
+
+
+def _fit_proof(pdf, f, full):
+    """The measured reasons: claim, number and source. Written by code."""
+    from tools.pitch import fit
+    pdf.set_font("Noto", size=8.5)
+    pdf.set_text_color(40, 40, 40)
+    pdf.multi_cell(0, 4.6, fit.measured(f), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(1)
+    _table(pdf, ["Why", "What was measured", "Source"], [(r["name"], r["finding"], r["source"]) for r in fit.reasons(f)],
+           [full * .2, full * .5, full * .3], ["L", "L", "L"], wrap=(0, 1, 2))
     pdf.ln(1)
 
 
@@ -2013,6 +2039,9 @@ def report_facts(data, start, end):
         f["usp_line"] = u.get("usp", "")
         f["content_themes"] = u.get("content_themes") or u.get("brand_signals") or []
         f["best_for_brands"] = u.get("best_for_brands") or []
+    if data.get("fit"):
+        from tools.pitch import fit
+        f["fit_check"] = fit.facts(data["fit"])
     return f
 
 

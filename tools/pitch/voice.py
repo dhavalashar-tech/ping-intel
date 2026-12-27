@@ -12,6 +12,7 @@ import re
 import requests
 from googleapiclient.errors import HttpError
 
+from tools.engine import meter
 from tools.pitch import youtube_data as yd
 
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -173,6 +174,8 @@ def call_claude(prompt, api_key, model=None, max_tokens=4000):
         if resp.status_code != 200:
             raise RuntimeError(f"Claude API error {resp.status_code}: {resp.text[:300]}")
         d = resp.json()
+        u = d.get("usage") or {}
+        meter.add(model or DEFAULT_MODEL, u.get("input_tokens", 0), u.get("output_tokens", 0))
         if d.get("stop_reason") != "max_tokens":
             return "".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
     raise RuntimeError("Claude's answer was cut off")

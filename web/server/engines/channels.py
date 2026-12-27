@@ -11,7 +11,7 @@ import threading
 import pandas as pd
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
-from tools.pitch import organic, advise, db, reach, recent, report, usp, verify, voice
+from tools.pitch import organic, advise, db, fit, reach, recent, report, usp, verify, voice
 from tools.pitch import google_oauth as go
 from tools.pitch import youtube_data as yd
 
@@ -221,6 +221,88 @@ def why(e: Exception) -> str:
     return "it couldn't be prepared this time"
 
 
+# ---------- does this brand fit? ----------
+def _details(c, ids: list) -> dict:
+    """{video: description and YouTube's own "includes paid promotion" label}."""
+    out = {}
+    yt = yd._yt(c)
+    for i in range(0, len(ids), 50):
+        for v in yt.videos().list(part="snippet,paidProductPlacementDetails", id=",".join(ids[i:i + 50])).execute().get("items", []):
+            out[v["id"]] = {"desc": v["snippet"].get("description", ""), "paid": bool((v.get("paidProductPlacementDetails") or {}).get("hasPaidProductPlacement"))}
+    return out
+
+
+def fit_data(c, row: dict, brief: dict, say) -> dict:
+    """Everything the check reads: twelve months of YouTube Analytics, the latest uploads and public comments. No AI."""
+    end = dt.date.today() - dt.timedelta(days=3)
+    start = end - dt.timedelta(days=364)
+    s, e, cid = start.isoformat(), end.isoformat(), row["channel_id"]
+    totals = yd.run_report(c, s, e, "views")
+    d: dict = {"start": s, "end": e, "source": f"YouTube Analytics, {start.day} {start:%b %Y} to {end.day} {end:%b %Y}", "demo_place": "",
+               "views": 0 if totals.empty else float(totals["views"].iloc[0])}
+    demo = lambda **k: yd.run_report(c, s, e, "viewerPercentage", dimensions="ageGroup,gender", **k)  # noqa: E731
+    d["demo_all"] = d["demo"] = demo()
+    if len(brief["countries"]) == 1:                       # the brand's own country, when YouTube has enough viewers there
+        there = demo(filters=f"country=={brief['countries'][0]}")
+        if not there.empty and there["viewerPercentage"].sum():
+            d["demo"], d["demo_place"] = there, brief["countries"][0]
+    d["geo"] = yd.run_report(c, s, e, "views", dimensions="country", sort="-views")
+    t = yd.run_report(c, s, e, "views", dimensions="insightTrafficSourceType", sort="-views")
+    d["ads_share"] = 0 if t.empty else float(t[t.iloc[:, 0].astype(str) == organic.PAID]["views"].sum() / (t["views"].sum() or 1))
+    say("Reading the videos people watched", .3)
+    try:
+        v = yd.run_report(c, s, e, "views", dimensions="video", sort="-views", max_results=200)
+    except HttpError:
+        v = yd.run_report(c, s, e, "views", dimensions="video", sort="-views", max_results=50)
+    r = recent.performance(c, cid, 50)
+    say("Separating ad views from real views", .5)
+    if not v.empty:
+        v = v.head(60).reset_index(drop=True)
+        organic.measure_all(c, v, s, e)
+    if not r.empty:
+        organic.measure_all(c, r, min(r["published"].astype(str)), dt.date.today().isoformat())
+    ids = list(dict.fromkeys([*(v["video"] if not v.empty else []), *(r["video"] if not r.empty else [])]))
+    names, more = yd.video_details(c, ids), _details(c, ids)
+    for f in (v, r):
+        if not f.empty:
+            f["title"] = f["video"].map(lambda x: names.get(x, {}).get("title", x))
+            f["desc"] = f["video"].map(lambda x: more.get(x, {}).get("desc", ""))
+            f["paid"] = f["video"].map(lambda x: more.get(x, {}).get("paid", False))
+            f["text"] = f["title"] + " " + f["desc"].str[:150]          # further down are links and hashtags that every video repeats
+    d["videos"], d["recent"] = v, r
+    say("Reading what viewers ask for", .75)
+    pick = list(dict.fromkeys([*(v["video"].head(10) if not v.empty else []), *(r["video"].head(10) if not r.empty else [])]))
+    d["comments"] = voice.fetch_comments(c, cid, pick, {x: names.get(x, {}).get("title", x) for x in pick}, allowed_ids=set(ids), api_key=env("YOUTUBE_API_KEY") or None)[0] if pick else []
+    return d
+
+
+def fit_check(row: dict, brief: dict):
+    need()
+    if row["status"] != "connected":
+        raise ToolError("This channel isn't connected yet. Send the owner an invite link first.")
+
+    def run(say):
+        try:
+            say("Reading who watches and from where", .1)
+            d = fit_data(creds(row), row, brief, say)
+        except RefreshError:
+            db.set_status(row["channel_id"], "revoked", "Owner removed access or it expired")
+            raise
+        except HttpError as e:                             # a gap in YouTube's answer is not a verdict
+            raise ToolError(f"YouTube didn't answer this time (error {e.resp.status}). Please run the check again.") from e
+        say("Working out the score", .95)
+        out = fit.check(d, brief)
+        name = row.get("channel_title") or row["channel_id"]
+        return {**out, "title": f"{name} and {brief['brand']}", "brand": brief["brand"], "channel": {"id": row["channel_id"], "title": name, "thumbnail": row.get("thumbnail") or ""}}, None, ""
+    return run
+
+
+def _fit_for_page(f: dict | None) -> dict | None:
+    if not f:
+        return None
+    return {**{k: f[k] for k in ("verdict", "score", "parts", "blocks", "missing", "cautions", "start", "end", "limitation", "contact")}, "reasons": fit.reasons(f), "measured": fit.measured(f), "quotable": [c["text"] for c in f["comments"]]}
+
+
 # ---------- the reports ----------
 def build(data: dict, start, end, mode: str, voices: dict, opts: dict) -> bytes:
     sections = None if opts.get("revenue") else [x for x in report.SECTION_KEYS if x != "Revenue"] + ["Channel at a glance", "Summary", "Video strategy", "Audience Voice"]
@@ -254,7 +336,7 @@ def screen(data: dict, start, end, mode: str, voices: dict, opts: dict, notes: l
         "channel": {"title": title, "handle": sn.get("customUrl", ""), "thumbnail": sn.get("thumbnails", {}).get("default", {}).get("url", ""),
                     "subscribers": int(st.get("subscriberCount", 0) or 0), "views": int(st.get("viewCount", 0) or 0)},
         "start": start.isoformat(), "end": end.isoformat(), "tiles": tiles, "changes": notes_by_tile, "points": points, "brand": opts.get("brand", ""),
-        "brandfit": data.get("brandfit"), "usp": data.get("usp"), "summary": diag.get("summary"), "takeaways": diag.get("key_takeaways"),
+        "brandfit": data.get("brandfit"), "fit": _fit_for_page(data.get("fit")), "usp": data.get("usp"), "summary": diag.get("summary"), "takeaways": diag.get("key_takeaways"),
         "daily": [] if daily is None or daily.empty else [[str(d), int(v)] for d, v in zip(daily["day"], daily["views"])],
         "voices": {k: {x: v.get(x) for x in ("summary", "sentiment", "themes", "questions", "content_requests", "complaints", "brand_signals", "stats")}
                    for k, v in (voices or {}).items()},
@@ -296,6 +378,9 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
         try:
             say("Reading YouTube Analytics", .05)
             data = load(c, row, start, end, bool(opts.get("revenue")), notes)
+            if opts.get("fit"):
+                f = opts["fit"]
+                data["fit"] = {**f, "limitation": fit.limitation(f), "contact": (opts.get("contact") or "the channel") if opts.get("white") else "Ping Network"}
             if data["totals"].empty:
                 raise ToolError("YouTube has no analytics for this channel in these dates. Try a longer period.")
             say("Reading the last 12 months and lifetime bests", .2)
@@ -345,7 +430,7 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
                         data["diag"] = {"summary": sm["summary"], "key_takeaways": sm["key_takeaways"]}
                 elif opts.get("brand"):
                     say(f"Checking the fit for {opts['brand']}", .82)
-                    bf = part("The brand-fit check", lambda: advise.brand_fit(opts["brand"], opts.get("about", ""), report.report_facts(data, start, end), key, model))
+                    bf = part("The brand-fit check", lambda: advise.brand_fit(opts["brand"], opts.get("about", ""), report.report_facts(data, start, end), key, model, data.get("fit")))
                     if bf:
                         data["brandfit"] = bf
             else:
@@ -360,6 +445,10 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
                     for k in ("diag", "advice", "usp", "brandfit", "recent_decode"):
                         data.pop(k, None)
                     notes.append("The written advice: it couldn't be checked against the data, so it was left out")
+            if data.get("fit"):                                     # a brand pitch without its written page isn't worth paying for
+                if not data.get("brandfit"):
+                    raise ToolError("The brand page couldn't be written and checked this time, so no pitch was made. Please run it again.")
+                data["brandfit"]["headline"] = data["brandfit"]["headline"] or f"{data['fit']['verdict']} for {opts['brand']}: {data['fit']['score']} of 100."
             if mode == "diagnosis" and not data.get("diag"):        # page 1 never comes out without its summary
                 data["diag"], data["plain"] = report.plain_summary(data), True          # written by code
             say("Making the PDF", .93)

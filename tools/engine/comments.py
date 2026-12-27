@@ -19,7 +19,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from tools.engine import ai, claims, manager, phrases
+from tools.engine import ai, claims, manager, meter, phrases
 
 log = logging.getLogger("ping_intel")
 INTENTS = ("request", "question", "complaint", "failed", "praise", "opposition", "information")
@@ -328,7 +328,7 @@ def label(texts: dict[str, str], ask, say=lambda f: None, rescue=None, known=())
         jobs = _batches(left)
         if turn:                                            # what failed is asked again in small batches
             jobs = [b[k:k + 15] for b in jobs for k in range(0, len(b), 15)]
-        with ThreadPoolExecutor(4) as pool:
+        with ThreadPoolExecutor(4, initializer=meter.join, initargs=(meter.current(),)) as pool:
             for n, got in enumerate(pool.map(lambda b: run(b, who, turn > 0), jobs), 1):
                 done.update(got)
                 say(n / max(len(jobs), 1))
@@ -694,7 +694,7 @@ def reread(rows: dict[str, dict], fakes: list[tuple[str, dict]], ask, rnd: rando
             except Exception as e:
                 log.warning("The second reading failed: %s", type(e).__name__)
                 return part, hide, None, ""
-        with ThreadPoolExecutor(3) as pool:
+        with ThreadPoolExecutor(3, initializer=meter.join, initargs=(meter.current(),)) as pool:
             for n, (part, hide, got, who) in enumerate(pool.map(one, work), 1):
                 tell(n / len(work))
                 if got is None:
@@ -1164,7 +1164,7 @@ def tally(texts: dict[str, str], themes: dict[str, str], seed: str, ask=None, se
                 return {}
             times = Counter(str(x.get("id")) for x in rows)
             return {x["id"]: x for x in rows if x.get("id") in ids and times[x["id"]] == 1 and x.get("mood") in MOODS and isinstance(x.get("themes"), list) and set(map(str, x["themes"])) <= set(themes)}
-        with ThreadPoolExecutor(4) as pool:
+        with ThreadPoolExecutor(4, initializer=meter.join, initargs=(meter.current(),)) as pool:
             for got in pool.map(run, jobs):
                 done.update(got)
     if len(done) < .95 * len(parts) or not done:

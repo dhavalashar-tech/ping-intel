@@ -306,10 +306,10 @@ def test_connect_then_pitch_and_diagnosis(server, monkeypatch, counts):
     ran, real = [], channels.verify.check
     monkeypatch.setattr(channels.verify, "check", lambda *a, **k: ran.append(1) or real(*a, **k))
     c = signed_in(server)
-    body = {"channel_id": CID, "mode": "pitch", "start": "2026-11-01", "end": "2026-11-28", "brand": "Demo Cookware"}
+    body = {"channel_id": CID, "mode": "pitch", "start": "2026-11-01", "end": "2026-11-28"}
     j = finish(c, c.post("/intel/api/report", json=body, headers=H))
     assert j["status"] == "done", j["error"]
-    assert j["result"]["notes"] == [] and j["result"]["brandfit"]["verdict"] == "Partial fit" and j["result"]["tiles"]
+    assert j["result"]["notes"] == [] and not j["result"]["brandfit"] and j["result"]["tiles"]            # a brand needs a fit check first: test_fit.py
     assert c.get(f"/intel/api/jobs/{j['id']}/pdf").content[:4] == b"%PDF"
     j = finish(c, c.post("/intel/api/report", json={**body, "mode": "diagnosis"}, headers=H))
     assert j["status"] == "done" and j["result"]["takeaways"]["working"] == ["w"] and j["result"]["notes"] == [], (j["error"], j["result"])
@@ -1029,7 +1029,7 @@ def test_live_keys_do_nothing_without_the_switch(server, monkeypatch):
 
 def test_price_list_and_paid_only_items(server, monkeypatch, razorpay):
     monkeypatch.setattr(manager, "inspect", lambda *a: [])          # made-up results: the Engine has its own tests
-    assert S.PRICES == {"audience": 75, "audience_channel": 100, "diagnosis": 250, "pitch": 1000, "pitch_white": 1200}
+    assert S.PRICES == {"audience": 75, "audience_channel": 100, "diagnosis": 250, "pitch": 1000, "pitch_white": 1200, "fit": 100}
     assert set(S.PRICES) <= set(S.SOLD)
     monkeypatch.setattr(main, "allowed_channel", lambda u, cid: {"status": "connected", "channel_title": "Ch", "channel_id": cid})
     monkeypatch.setattr(channels, "creds", lambda row: None)

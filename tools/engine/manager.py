@@ -127,7 +127,22 @@ def _numbers(r: dict) -> list[str]:
         out.append("the summary is missing")
     if any(not _total_100(v.get("sentiment")) for v in (r.get("voices") or {}).values()):
         out.append("the mood percentages did not add up")
+    if r["kind"] == "pitch" and r.get("fit"):
+        from tools.pitch import fit
+        f, b = r["fit"], r.get("brandfit")
+        out += fit.problems(f)
+        if f["verdict"] not in fit.PASS:
+            out.append("the brand is not a fit")
+        if not b or b["verdict"] != f["verdict"]:
+            out.append("the verdict was not the one that was measured")
+        elif any(q["text"] not in f["quotable"] for q in b.get("quotes") or []):
+            out.append("a quoted comment could not be found")
     return out
+
+
+def _fit(r: dict) -> list[str]:
+    from tools.pitch import fit
+    return fit.problems(r)
 
 
 def _match(r: dict) -> list[str]:
@@ -196,10 +211,11 @@ def written(kind: str, r: dict) -> list[str]:
 
 # What is true of every report of its kind, whatever the AI wrote.
 STANDING = {"analysis": "These are tests to try. Only YouTube decides what it suggests next to a video, and nobody can promise a place there.",
+            "fit": "The score compares this channel with what was filled in about the brand. The weights are Ping's own starting points, and the brand decides for itself.",
             "scan": "The scores measure likeness. They don't show who owns a video or whether a copy was allowed: watch it and check before you act."}
 
 RULES: dict[str, Callable[[dict], list[str]]] = {
-    "video": _video, "channel": _channel, "diagnosis": _numbers, "pitch": _numbers, "analysis": _match, "scan": _copies, "ranks": lambda r: []}
+    "video": _video, "channel": _channel, "diagnosis": _numbers, "pitch": _numbers, "fit": _fit, "analysis": _match, "scan": _copies, "ranks": lambda r: []}
 
 
 def kind_of(r: dict) -> str:
