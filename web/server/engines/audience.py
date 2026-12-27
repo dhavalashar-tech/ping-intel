@@ -6,7 +6,7 @@ import re
 import requests
 from yt_feedback import analyze, channel_pdf, counted_pdf, pdf_report, pipeline, youtube
 
-from tools.engine import comments as engine, manager
+from tools.engine import comments as engine, habits, manager
 
 from ..jobs import ToolError
 from . import check
@@ -25,7 +25,8 @@ def slug(s: str) -> str:
 
 def cited(lookup: dict, *groups, video: str = "") -> dict:
     """Only the comments the report quotes, so the page doesn't carry hundreds it never shows. With a link to each where YouTube has one."""
-    ids = {i for g in groups for item in g for i in (getattr(item, "example_ids", None) or getattr(item, "evidence_ids", None) or [])}
+    of = lambda x, k: x.get(k) if isinstance(x, dict) else getattr(x, k, None)  # noqa: E731
+    ids = {i for g in groups for item in g for i in (of(item, "example_ids") or of(item, "evidence_ids") or [])}
     link = lambda c: youtube.comment_link(c.video_id or video, c.id)  # noqa: E731
     return {i: {**{k: getattr(lookup[i], k) for k in ("author", "text", "likes")}, **({"link": link(lookup[i])} if link(lookup[i]) else {})} for i in ids if i in lookup}
 
@@ -87,9 +88,10 @@ def _counted(v: dict, comments: list, asked: int, language: str, complete: dict 
             "coverage": {"total": v.get("comment_count") or 0, "asked": asked, "read": n}, "receipt": r, "audit": more["audit"], "usage": more["usage"], "told": more["say"]}, pdf, f"Audience-Voice-{slug(v['title'])}.pdf"
 
 
-def channel_payload(ch: dict, videos: list, profile, lookup: dict, n: int) -> dict:
-    return {"kind": "channel", "title": ch["title"], "channel": ch, "profile": profile.model_dump(), "comments_read": n,
-            "videos_read": len(videos), "quotes": cited(lookup, profile.interests, profile.brand_mentions, profile.brand_fit)}
+def channel_payload(ch: dict, videos: list, profile, lookup: dict, n: int, voice: dict | None = None) -> dict:
+    voice = voice or habits.none(habits.UNSURE)
+    return {"kind": "channel", "title": ch["title"], "channel": ch, "profile": profile.model_dump(), "comments_read": n, "voice": voice,
+            "videos_read": len(videos), "quotes": cited(lookup, profile.interests, profile.brand_mentions, profile.brand_fit, voice["why"], voice["asks"])}
 
 
 def readable(p, videos: list[dict]):
@@ -152,12 +154,15 @@ def channel(creds, language: str):
         say("Counting moods and interests over the comments", .7)
         usage: dict = {}
         tally = check.safely(lambda: counted_profile(res["profile"], lookup, res["channel"]["id"] if "id" in res["channel"] else res["channel"]["title"], usage))
-        say("Checking what was written against the comments", .8)
+        voice, record = check.safely(lambda: habits.read(res["videos"], lookup, language, str(res["channel"].get("id") or res["channel"]["title"]), usage, lambda t, f: say(t, .72 + .1 * f)))
+        say("Checking what was written against the comments", .83)
         done, note = check.safely(lambda: check.channel_notes(res["profile"], res["channel"], res["videos"], res["analytics"], lookup))
         profile, line = ChannelProfile.model_validate(done), counting(lookup, tally, res.get("skipped") or [])
         say("Making the PDF", .92)
-        pdf = channel_pdf.render_channel_pdf(res["channel"], res["videos"], profile, lookup, res["analytics"], res["usage"], line)
-        out = channel_payload(res["channel"], res["videos"], profile, lookup, res["cost"]["comments"])
+        pdf = channel_pdf.render_channel_pdf(res["channel"], res["videos"], profile, lookup, res["analytics"], res["usage"], line, voice)
+        out = channel_payload(res["channel"], res["videos"], profile, lookup, res["cost"]["comments"], voice)
+        if record:
+            out["manifest"] = record
         out["checked"], out["tally"], out["usage"], out["counting"] = note, tally, usage, line
         out["coverage"] = {"total": sum(x.get("comment_count") or 0 for x in res["videos"]), "asked": 50 * len(res["videos"]), "read": out["comments_read"]}
         return out, pdf, f"Audience-Profile-{slug(res['channel']['title'])}.pdf"

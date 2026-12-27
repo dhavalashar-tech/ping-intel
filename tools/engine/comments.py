@@ -34,6 +34,8 @@ LUMP = {"new recipe", "new recipes", "other recipe", "other recipes", "more reci
 SIGN, OCCASION = "sign", "occasion"          # why a video matters to people, beside what they ask for
 SIGNS = {"returns": "comes back to this video, or has used it for a long time or every year", "worked": "tried it themselves and it worked or helped", OCCASION: "ties it to a festival, a season or an event",
          "trust": "trusts or thanks the creator as a person, or prefers them to others", "shared": "passes it on, or does it for or with family or friends", "memory": "is reminded of home, childhood or someone dear"}
+CHANNEL_SIGNS = {**SIGNS, "returns": "comes back to this video or this channel, or has followed it for a long time or every year"}      # when many videos are read together
+EACH = 'Each comment has its own "video": the title of the one it was written under. "This video" means that one.'
 SAME_DAY = {"deepavali": "diwali", "deepawali": "diwali", "diwalis": "diwali", "xmas": "christmas", "eid al fitr": "eid", "ganesh chaturthi": "ganpati", "ganeshotsav": "ganpati"}
 NOT_A_TOPIC = set("praise compliment compliments appreciation complaint complaints request requests question questions feedback issue issues problem problems criticism opinion "
                   "opinions suggestion suggestions comment comments doubt doubts failure love loved liking thanks".split())
@@ -334,16 +336,22 @@ def _batches(parts: dict[str, str]) -> list[list[str]]:
     return out
 
 
-def label(texts: dict[str, str], ask, say=lambda f: None, rescue=None, known=(), title: str = "") -> tuple[dict[str, dict], set[str]]:
-    """-> (label for every comment that could be read, the ids that failed). ask(prompt) -> JSON. rescue: a stronger AI for the few that failed twice. known: topics already in use."""
-    use = f"The video: {json.dumps(title, ensure_ascii=False)}. " if title else ""
+def fingerprint(t: str) -> str:
+    return hashlib.sha256(str(t).encode()).hexdigest()[:16]
+
+
+def label(texts: dict[str, str], ask, say=lambda f: None, rescue=None, known=(), title: str | dict[str, str] = "") -> tuple[dict[str, dict], set[str]]:
+    """-> (label for every comment that could be read, the ids that failed). ask(prompt) -> JSON. rescue: a stronger AI for the few that failed twice. known: topics already in use.
+    title: the video's, or one for every comment when they come from many videos."""
+    many = isinstance(title, dict)
+    use = EACH + " " if many else f"The video: {json.dumps(title, ensure_ascii=False)}. " if title else ""
     use += f"Topics already in use, take the same name where it fits: {json.dumps(list(known), ensure_ascii=False)}\n" if known else ""
     parts = {f"{i}.{n}" if n else i: p for i, t in texts.items() for n, p in enumerate(_pieces(t))}
     done: dict[str, dict] = {}
 
     def run(ids, who, last):
         try:
-            got = who(LABEL.format(n=len(ids), known=use, signs="\n".join(f'  "{k}" = {v}.' for k, v in SIGNS.items()), body="\n".join(json.dumps({"id": i, "text": parts[i]}, ensure_ascii=False) for i in ids)))
+            got = who(LABEL.format(n=len(ids), known=use, signs="\n".join(f'  "{k}" = {v}.' for k, v in (CHANNEL_SIGNS if many else SIGNS).items()), body="\n".join(json.dumps({"id": i, **({"video": title[i.split(".")[0]]} if many else {}), "text": parts[i]}, ensure_ascii=False) for i in ids)))
             rows = got.get("comments") if isinstance(got, dict) else None
         except Exception as e:
             log.warning("A batch of comments could not be labelled: %s", type(e).__name__)
@@ -765,24 +773,25 @@ def _script(t: str) -> str:
     return "indic" if re.search(r"[\u0900-\u0dff]", t) else "latin" if re.search(r"[A-Za-z]", t) else "other"
 
 
-def audit(led: Ledger, ask, seed: str, third=None, fix=None, tell=lambda f: None, title: str = "") -> dict:
+def audit(led: Ledger, ask, seed: str, third=None, fix=None, tell=lambda f: None, title: str | dict[str, str] = "") -> dict:
     """Every comment behind a count that will be shown is read again by the second AI, and so is everything AI left out, everything long or that looks like an
     order, and a sample of the rest to find missed points. third(prompt): settles what the first two disagree about; without one, a disputed label is dropped.
     fix(prompt): a stronger AI that labels again what the first one missed a point in; the second then reads that too. When the sample shows many misses, everything is reread.
     Sets led.trust for every count. -> what happened, for the report"""
     rnd = random.Random(hashlib.sha256(seed.encode()).hexdigest())
-    form = AUDIT_ASK.replace("{body}", "The video: " + json.dumps(title, ensure_ascii=False).replace("{", "{{").replace("}", "}}") + "\n\n{body}") if title else AUDIT_ASK
+    many = isinstance(title, dict)                           # comments of many videos: each is shown with its own
+    form = AUDIT_ASK.replace("{body}", EACH + "\n\n{body}") if many else AUDIT_ASK.replace("{body}", "The video: " + json.dumps(title, ensure_ascii=False).replace("{", "{{").replace("}", "}}") + "\n\n{body}") if title else AUDIT_ASK
 
     def told(p):
         if p["intent"] == SIGN:
             k, _, which = p["topic"].partition(IN_IT)
-            return f"{SIGN}: {SIGNS[k]}" + (f" ({which})" if which else "")
+            return f"{SIGN}: {(CHANNEL_SIGNS if many else SIGNS)[k]}" + (f" ({which})" if which else "")
         g = led.group(p)
         return f"{p['intent']}: {p['topic']}" + (f" (counted under '{g}{IN_IT + led.part(p) if g in (FAILED, ELSEWHERE) else ''}')" if g != p["topic"] else "")
 
     def row(i, points=None):
         x = led.labels[i]
-        return {"comment": led.lookup[i].text, "kind": x["kind"], "mood": x["mood"],
+        return {**({"video": title[i]} if many else {}), "comment": led.lookup[i].text, "kind": x["kind"], "mood": x["mood"],
                 **{f"point {n}": told(p) for n, p in enumerate(x["points"] if points is None else points, 1)}}
     names = [c["topic"] for c in led.cards]
     real = [i for i in led.read if any(p["intent"] != SIGN for p in led.labels[i]["points"]) and len(led.lookup[i].text) < 600]
@@ -795,6 +804,8 @@ def audit(led: Ledger, ask, seed: str, third=None, fix=None, tell=lambda f: None
     if led.signs:                                            # wrong reasons are hidden too, spread among the others
         for n, (t, w, topic) in enumerate(SIGN_SPARE):
             fakes.insert(min(n * 4 + 1, len(fakes)), (f"c{len(led.lookup) + len(SPARE) + n + 1}", {"comment": t, "kind": "comment", "mood": "neutral", "point 1": f"{w}: {topic}"}))
+    if many:                                                 # nothing may set the invented ones apart from the others
+        fakes = [(i, r if "video" in r else {"video": title[rnd.choice(sorted(title))], **r}) for i, r in fakes]
     seen, tests, by = {}, [], ""
 
     def again(ids):

@@ -118,7 +118,8 @@ def _channel(r: dict) -> list[str]:
         out.append("nothing useful was left after checking")
     if not _total_100(p.get("sentiment")):
         out.append("the mood percentages did not add up")
-    return out
+    from tools.engine import habits
+    return out + habits.problems(r.get("voice"), r.get("manifest"), r.get("quotes", {}))
 
 
 def _numbers(r: dict) -> list[str]:
@@ -345,10 +346,13 @@ def _printed(kind: str, r: dict) -> list[str]:
 def _printed_profile(r: dict) -> list[str]:
     """The same for a channel's Audience Profile."""
     from yt_feedback import pdf_report
-    p, s = r["profile"], r["profile"]["sentiment"]
-    quote = lambda ids: [pdf_report.shown(r["quotes"][i]["text"]) for i in ids[:1] if i in r["quotes"]]  # noqa: E731
+    p, s, v = r["profile"], r["profile"]["sentiment"], r["voice"]
+    quote = lambda ids, k=1: [pdf_report.shown(r["quotes"][i]["text"]) for i in ids[:k] if i in r["quotes"]]  # noqa: E731
     total = max(sum(s[f"{k}_pct"] for k in ("positive", "neutral", "negative")), 1)
-    out = [f"{r['comments_read']:,} comments read from the {r['videos_read']} latest videos", f"{round(100 * s['positive_pct'] / total)}% POSITIVE COMMENTS", p["headline"], p["summary"], p["audience_snapshot"], s["mood"]]
+    out = [f"{r['comments_read']:,} comments read from the {r['videos_read']} latest videos", f"{round(100 * s['positive_pct'] / total)}% POSITIVE COMMENTS", v["lead"], p["headline"], p["summary"]]
+    for x in [*v["why"], *v["asks"]]:
+        out += [f"{x['title']} {x['count']}", x["detail"], x["where"], x["text"], *quote(x["example_ids"], 2)]
+    out += [v["note"], v["empty"], p["audience_snapshot"], s["mood"]]
     for x in p["interests"]:
         out += [f"{x['name']} {x['sentiment']} {x['share_pct']}% of comments", x["summary"], *quote(x["example_ids"])]
     for x in p["brand_mentions"]:
@@ -394,6 +398,8 @@ def limits(r: dict, sheet: dict) -> list[str]:
     if kind_of(r) in ("video", "channel") and n is not None and n < FEW_COMMENTS:
         out.append(f"Only {n} {'comment was' if n == 1 else 'comments were'} read. That is too few to speak for the whole audience.")
     out += coverage(r) + ([r["counting"]] if r.get("counting") else [])
+    if kind_of(r) == "channel":
+        out += [x for x in ((r.get("voice") or {}).get("note"), (r.get("voice") or {}).get("empty")) if x]
     if not sheet["reviewed"]:
         out.append("The second reading by AI didn't work this time, so the lines nobody could check were left out.")
     if _weak(sheet):

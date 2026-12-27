@@ -8,7 +8,7 @@ from .channel_analyze import ChannelProfile
 from .channel_report import DEVICE, SUBS, WHY_LATEST, country, fmt_duration, leaderboard, video_title
 from .pdf_report import (COVER, DEEP, ACCENT, ACCENT_SOFT, INK, KAACHING_URL, LINE, MUTED, NEG, NEU, POS, SENT_COLOR,
                          WEBSITE_URL, _display_url, _PDF, _quotes, _short, _stat, clean)
-from .youtube import Comment
+from .youtube import Comment, comment_link
 
 
 def _cover(pdf: _PDF, channel: dict, n_videos: int, n_comments: int):
@@ -258,8 +258,45 @@ def views_note(a: dict | None, videos: list[dict]) -> str:
     return out
 
 
+def _voice(pdf: _PDF, voice: dict, lookup: dict[str, Comment]):
+    """Why viewers come back and what they ask for again and again, counted by the Engine (tools/engine/habits.py)."""
+    def room(need: float):
+        if pdf.get_y() + need > pdf.h - 25:
+            pdf.add_page()
+
+    def section(title: str, sub: str, items: list[dict]):
+        room(75)
+        pdf.h2(title)
+        pdf.para(sub, 8.6, MUTED, h=4.4)
+        pdf.ln(1.5)
+        for x in items:
+            room(48)
+            pdf.para(x["title"], 10.8, ACCENT, bold=True, h=5.6)
+            pdf.para(x["count"], 8.6, MUTED, h=4.4)
+            for k in ("detail", "where"):
+                if x[k]:
+                    pdf.para(x[k], 8.6, MUTED, h=4.4)
+            if x["text"]:
+                pdf.para(x["text"], 9.8, h=5)
+            left = pdf.get_x()
+            for c in [lookup[i] for i in x["example_ids"][:2] if i in lookup and any(ch.isalnum() for ch in clean(lookup[i].text))]:
+                pdf.set_x(left)
+                pdf.quote(c.text, c.likes, comment_link(c.video_id, c.id))
+            pdf.ln(2.2)
+    if voice["why"]:
+        section("Why viewers come back to your channel", "What your videos mean to the people who wrote. A reason counts only when the comment itself says it.", voice["why"])
+    if voice["asks"]:
+        section("What they ask for again and again", "The same question, wish or problem on more than one of your videos.", voice["asks"])
+    if not voice["why"] and not voice["asks"]:
+        room(40)
+        pdf.h2("Why viewers come back to your channel")
+    for t in (voice["note"], voice["empty"]):
+        if t:
+            pdf.para(t, 8.6, MUTED, h=4.4)
+
+
 def render_channel_pdf(channel: dict, videos: list[dict], profile: ChannelProfile, lookup: dict[str, Comment],
-                       analytics: dict | None = None, usage: dict | None = None, counting: str = "") -> bytes:
+                       analytics: dict | None = None, usage: dict | None = None, counting: str = "", voice: dict | None = None) -> bytes:
     title = clean(channel.get("title", "")) or "YouTube channel"
     pdf = _PDF(title)
     pdf.set_title(f"Audience guide: {title}")
@@ -275,12 +312,18 @@ def render_channel_pdf(channel: dict, videos: list[dict], profile: ChannelProfil
                  (f"{st.get('avg_engagement_pct', 0):.1f}%", "avg engagement"),
                  (str(st["uploads_per_month"]) if st.get("uploads_per_month") else "–", "uploads / month"),
                  (f"{round(100 * s.positive_pct / tot)}%", "positive comments")])
-    _callout(pdf, profile.headline)
+    lead = (voice or {}).get("lead")
+    _callout(pdf, lead or profile.headline)
+    if lead:
+        pdf.para(profile.headline, 10.5, bold=True)
+        pdf.ln(1)
     pdf.para(profile.summary, 10)
     if len(lookup) < FEW:
         pdf.ln(1.5)
         pdf.para(f"Only {len(lookup)} comments were found on these videos. That is too few to speak for your whole audience, so take what is said about comments as a first hint.", 9, NEG, h=4.8)
 
+    if voice:
+        _voice(pdf, voice, lookup)
     pdf.h2("Audience snapshot")
     pdf.para(profile.audience_snapshot, 10)
     _analytics(pdf, analytics)

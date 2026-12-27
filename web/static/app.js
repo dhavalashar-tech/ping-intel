@@ -640,8 +640,11 @@ const RENDER = {
   audience(d) {
     const q = d.quotes;
     if (d.kind === 'channel') {
-      const p = d.profile;
-      return [h('p.lead', null, p.headline), h('div.cols', null, h('div.stack', null, h('p', null, p.summary), h('p', null, p.audience_snapshot)), h('div.stack', null, h('h3', null, `Mood across ${d.videos_read} videos and ${num(d.comments_read)} comments`), mood(p.sentiment), h('p', null, p.sentiment.mood))),
+      const p = d.profile, v = d.voice || {};
+      const habit = x => h('div.stack', null, h('h3', null, x.title), h('div.small.soft', null, x.count, x.detail && ` ${x.detail}`), h('div.small.soft', null, x.where), x.text && h('p', null, x.text), quote(x.example_ids, q, 2));
+      return [h('p.lead', null, v.lead || p.headline), h('div.cols', null, h('div.stack', null, v.lead && h('p', null, h('b', null, p.headline)), h('p', null, p.summary), h('p', null, p.audience_snapshot)), h('div.stack', null, h('h3', null, `Mood across ${d.videos_read} videos and ${num(d.comments_read)} comments`), mood(p.sentiment), h('p', null, p.sentiment.mood))),
+        v.why?.length && block('Why viewers come back to your channel', h('p.soft.small', null, 'What your videos mean to the people who wrote. A reason counts only when the comment itself says it.'), v.why.map(habit)),
+        v.asks?.length && block('What they ask for again and again', h('p.soft.small', null, 'The same question, wish or problem on more than one of your videos.'), v.asks.map(habit)),
         block('What the audience cares about', topics(p.interests, q)),
         block('Brands that could suit your channel', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Category', 'Fit', 'Why'].map(x => h('th', null, x)))), h('tbody', null, p.brand_fit.map(b => h('tr', null, h('td', null, h('b', null, b.category)), h('td', null, b.fit), h('td', null, b.why))))))),
         h('p.soft.small', null, 'The PDF has the full guide, with video moods, past sponsors and your next steps.'),
