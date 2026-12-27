@@ -163,7 +163,7 @@ function frame(current) {
   document.getElementById('viewbar')?.remove();
   if (me.user?.viewing) document.querySelector('.top').after(h('div.viewbar', { id: 'viewbar' }, h('div.wrap', null, h('b', null, 'Creator view. This is what a creator sees, with a creator\'s limits.'), act('Back to admin', () => look(''), 'btn.small'))));
   document.getElementById('who').replaceChildren(me.user
-    ? h('div.row', { style: 'flex-wrap:nowrap' }, me.user.role === 'admin' && current !== 'admin' && h('a.btn.small', { href: '#admin' }, 'Admin'), me.user.role === 'admin' && act('Creator view', () => look('creator'), 'btn.small.wide'), act('Sign out', async () => { await api('logout', 'POST'); me.user = null; viewAs = ''; location.hash = 'home'; route(); }, 'btn.small')) : current === 'home' && !PREVIEW && !flown.get() ? h('button.btn.small', { type: 'button', onclick: () => askWho?.() }, 'Sign in') : signIn('btn.small'));
+    ? h('div.row', { style: 'flex-wrap:nowrap' }, me.user.role === 'admin' && current !== 'admin' && h('a.btn.small', { href: '#admin' }, me.brands ? `Admin (${me.brands})` : 'Admin'), me.user.role === 'admin' && act('Creator view', () => look('creator'), 'btn.small.wide'), act('Sign out', async () => { await api('logout', 'POST'); me.user = null; viewAs = ''; location.hash = 'home'; route(); }, 'btn.small')) : current === 'home' && !PREVIEW && !flown.get() ? h('button.btn.small', { type: 'button', onclick: () => askWho?.() }, 'Sign in') : signIn('btn.small'));
 }
 function signIn(cls = 'btn.go', side = '') {
   if (PREVIEW) return h('span.tag', null, 'Preview');
@@ -367,7 +367,7 @@ function reportForm(mode, { channels, ready }) {
         h('label.tick', null, h('input', { type: 'checkbox', name: 'revenue' }), h('span', null, 'Include estimated revenue. Usually left out of reports for brands.')),
         !isCreator() && h('label.tick', null, h('input', { type: 'checkbox', name: 'white' }), h('span', null, 'White label: leave out Ping\'s name and logo'))],
     ], d => ({ ...d, mode, revenue: !!d.revenue, white: clean || !!d.white }), clean && 'pitch_white');
-  if (pitch && ok.length) return [h('h2', null, 'Is this brand a fit?'), h('p', null, 'Start here. We measure the fit from YouTube\'s own numbers. If the answer is yes, the pitch opens from the result.'), fitForm(ok),
+  if (pitch && ok.length) return [h('h2', null, 'Is this brand a fit?'), h('p', null, 'Start here. We measure the fit from YouTube\'s own numbers. If the answer is yes, the pitch opens from the result.'), fitForm(ok), brandRequests(),
     h('details', { style: 'margin-top:26px' }, h('summary', null, 'Make a general media kit, without a brand'), h('div.stack', null, form(isCreator() ? 'Make my media kit' : 'Make the media kit', false),
       white && [h('h3', null, 'White-label media kit'), h('p', null, 'The same report, without Ping\'s name or logo anywhere in it.'), form('Make it without branding', true)])), channelManager(channels)];
   return [
@@ -382,6 +382,7 @@ const AGES = ['13-17', '18-24', '25-34', '35-44', '45-54', '55-64', '65-'];
 function brandPicker() {
   let shown = [], on = -1, asked = 0, timer, filled = null;
   const box = h('ul.options', { role: 'listbox', id: 'brand-options', 'aria-label': 'Brands', hidden: true });
+  const none = h('small', { hidden: true, role: 'status' }, 'We don\'t have this brand yet. ', h('button.link', { type: 'button', style: 'padding:4px 0', onclick: () => askBrand(input.value.trim()) }, 'Ask us to add it'));
   const input = h('input', { name: 'brand', id: 'brand', required: true, minlength: 2, maxlength: 80, placeholder: 'Start typing, e.g. Tata', autocomplete: 'off', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'brand-options', 'aria-autocomplete': 'list', oninput: typed, onkeydown: key, onblur: close, onfocus: () => { if (input.value && filled?.name !== input.value) typed(); } });
   function close() { box.hidden = true; on = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
   function mark(i) {
@@ -389,7 +390,7 @@ function brandPicker() {
     if (i < 0) input.removeAttribute('aria-activedescendant'); else input.setAttribute('aria-activedescendant', 'brand-' + i);
   }
   function show(list) {
-    shown = list; on = -1; input.removeAttribute('aria-activedescendant');
+    shown = list; on = -1; input.removeAttribute('aria-activedescendant'); none.hidden = true;
     if (!list.length) return close();
     // mousedown keeps the cursor in the box, so the list doesn't close before the click counts
     box.replaceChildren(...list.map((b, i) => h('li', { role: 'option', id: 'brand-' + i, 'aria-selected': 'false', onmousedown: e => e.preventDefault(), onclick: () => pick(b) }, h('b', null, b.name), h('span', null, b.sells))));
@@ -403,7 +404,7 @@ function brandPicker() {
   }
   function pick(b) {
     undo();
-    const put = { about: b.sells, ...(b.lists ? { topics: BRANDS.topics(b.lists) } : {}), ...(b.adults ? { restricted: b.adults } : {}) };
+    const put = { about: b.sells, ...(b.words || b.lists ? { topics: b.words || BRANDS.topics(b.lists) } : {}), ...(b.adults ? { restricted: b.adults } : {}) };
     filled = { name: b.name, put: {} }; input.value = b.name;
     for (const [k, v] of Object.entries(put)) { const x = input.form.elements[k]; if (!x.value) { x.value = v; filled.put[k] = v; } }
     if (b.adults) input.form.elements.restricted.closest('details').open = true;
@@ -415,7 +416,9 @@ function brandPicker() {
     show(own); clearTimeout(timer);
     if (own.length < 3 && q.length > 2 && !PREVIEW) timer = setTimeout(async () => {
       const more = await api('brands?q=' + encodeURIComponent(q)).catch(() => null);
-      if (!more || mine !== asked || document.activeElement !== input) return;
+      if (mine !== asked || document.activeElement !== input) return;
+      if (!own.length && !more?.brands.length) { none.hidden = false; return; }
+      if (!more) return;
       const have = own.map(b => b.name.toLowerCase());
       const keep = on; show([...own, ...more.brands.filter(b => !have.includes(b.name.toLowerCase()))]); if (keep >= 0) mark(keep);
     }, 450);
@@ -426,7 +429,42 @@ function brandPicker() {
     else if (e.key === 'Enter' && on >= 0) { e.preventDefault(); pick(shown[on]); }
     else if (e.key === 'Escape') { e.preventDefault(); close(); }
   }
-  return h('div.combo', null, h('label', { for: 'brand' }, 'Brand'), input, box, h('small', null, 'Pick a suggestion, or type any brand and fill in the rest yourself.'));
+  return h('div.combo', null, h('label', { for: 'brand' }, 'Brand'), input, box, none, h('small', null, 'Pick a suggestion, or type any brand and fill in the rest yourself.'));
+}
+/** "Not in the list?" A name and a website go to Ping's Admin page; an approved brand joins the suggestions for everyone. */
+function brandRequests() {
+  const list = h('div'), said = { new: ['mid', 'Being checked'], added: ['good', 'Added, you can pick it now'], declined: ['bad', 'Not added'] };
+  const load = async () => {
+    const d = await api('brands/added').catch(() => null);
+    if (!d) return;
+    BRANDS.add(d.added);
+    list.replaceChildren(...(d.mine.length ? [h('h3', null, 'Brands you asked for'), h('ul.list', null, d.mine.map(r => h('li', null, h('b', null, r.name), ' ', h('span.tag.' + said[r.status][0], null, said[r.status][1]), r.status === 'declined' && r.note && h('div.small.soft', null, r.note))))] : []));
+  };
+  const b = h('button.btn', { type: 'submit' }, 'Send the request');
+  const form = h('form.stack', { onsubmit: async e => {
+    e.preventDefault(); const f = e.target.elements;
+    if (BRANDS.has(f.asked.value)) return toast(`${f.asked.value.trim()} is already in the suggestions. Type its name in the Brand box.`);
+    b.disabled = true;
+    try { await api('brands/request', 'POST', { name: f.asked.value, website: f.website.value }); e.target.reset(); toast('Sent. We\'ll check the brand, and you\'ll see the answer here.'); await load(); } catch (x) { toast(x.message); } finally { b.disabled = false; }
+  } }, h('div.two', null, field('Brand name', h('input', { name: 'asked', id: 'asked', required: true, minlength: 2, maxlength: 80 })), field('Its website', h('input', { name: 'website', required: true, minlength: 4, maxlength: 200, inputmode: 'url', autocapitalize: 'none', placeholder: 'www.brand.com' }))),
+    h('p.small.soft', null, 'The Ping team checks every request. After that the brand shows up in the suggestions, with what it sells.'), h('div', null, b));
+  if (!PREVIEW) load();
+  return [h('details', { id: 'ask-brand', style: 'margin-top:14px' }, h('summary', null, 'Can\'t find the brand? Ask us to add it'), h('div.stack', null, form)), list];
+}
+function askBrand(name) {
+  const d = document.getElementById('ask-brand'), i = document.getElementById('asked');
+  d.open = true; i.value = name; i.form.elements.website.focus(); d.scrollIntoView({ block: 'center' });
+}
+/** One request on the Admin page: look at the website, fill in what it sells, add it or say no. */
+function brandRow(r, done) {
+  const v = (x, o) => h('input', { value: x, ...o }), name = v(r.name, { maxlength: 80 }), sells = v(r.sells, { maxlength: 200, placeholder: 'e.g. steel bottles and lunch boxes' }), topics = v(r.topics, { maxlength: 600, placeholder: 'bottle, tiffin, lunch box, kitchen' }), note = v(r.note, { maxlength: 200, placeholder: 'e.g. We couldn\'t find this company' });
+  const kind = select('', [['', 'Choose a kind to fill in the words'], ...Object.entries(BRANDS.words).map(([k, w]) => [k, w.split(', ').slice(0, 5).join(', ')])], '');
+  kind.onchange = () => { if (kind.value) topics.value = BRANDS.topics([kind.value]); };
+  const adults = select('', [['', 'No'], ['alcohol', 'Alcohol'], ['tobacco', 'Tobacco or vaping'], ['gambling', 'Betting or gambling'], ['adult', 'Something else for 18+']], r.adults);
+  const send = async status => { await api('admin/brands/' + r.id, 'POST', { status, name: name.value, sells: sells.value, topics: topics.value, adults: adults.value, note: note.value }); toast(status === 'added' ? `${name.value} is in the suggestions now.` : 'Saved. The creator sees the answer.'); done(); };
+  return h('li.stack', null, h('div', null, h('b', null, r.name), ' ', out(r.website, r.website.replace('https://', '')), ' ', h('span.tag.' + { new: 'mid', added: 'good', declined: 'bad' }[r.status], null, { new: 'Waiting', added: 'Added', declined: 'Not added' }[r.status]), h('div.small.soft', null, `Asked by ${r.email} on ${new Date(r.at * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`)),
+    h('details', { open: r.status === 'new' }, h('summary', null, r.status === 'new' ? 'Check and answer' : 'Change'), h('div.stack', null, h('div.two', null, field('Name', name), field('What it sells', sells)), field('Kind of product', kind), field('Words viewers use for it', topics, 'Separated by commas. Add Hindi words too.'), h('div.two', null, field('For adults only?', adults), field('Reason, if not added', note, 'The creator sees this.')),
+      h('div.row', null, act('Add to the suggestions', () => send('added'), 'btn.go'), act('Don\'t add', () => send('declined'))))));
 }
 /** What the brand sells and to whom. Everything else in the check is measured. */
 function fitForm(ok) {
@@ -734,7 +772,12 @@ async function adminPage() {
   const limits = {}, cell = (r, t) => { const i = h('input', { type: 'number', min: 0, max: 100000, required: true, value: d.limits[r][t], 'aria-label': `${r} limit for ${me.tools[t]}` }); (limits[r] ??= {})[t] = i; return h('td', null, i); };
   const mode = h('select', null, [['team', 'Ping team, and the people listed below'], ['open', 'Anyone with a Google account, as a creator']].map(([v, t]) => h('option', { value: v, selected: v === d.access.mode }, t)));
   const invited = h('textarea', { placeholder: 'creator@gmail.com' }, d.access.invited.join('\n'));
+  const waiting = d.brands.filter(r => r.status === 'new'), old = d.brands.filter(r => r.status !== 'new'), added = d.brands.filter(r => r.status === 'added'), lines = added.map(r => [r.name, r.sells, r.topics, r.adults, r.website].join(' | ')).join('\n');
   show(h('div.head', null, h('div.wrap', null, back(), h('h1', null, 'Admin'), h('p', null, 'Keys, limits, access and usage.'), h('div', { style: 'margin-top:16px' }, act('See the creator view', () => look('creator'), 'btn.small')))), h('div.wrap.body', null,
+    block(waiting.length ? `Brand requests: ${waiting.length} waiting` : 'Brand requests', waiting.length ? h('ul.list', null, waiting.map(r => brandRow(r, adminPage))) : h('p.soft', null, 'Nothing is waiting.'),
+      old.length ? h('details', null, h('summary', null, `Answered (${old.length})`), h('ul.list', null, old.map(r => brandRow(r, adminPage)))) : null,
+      added.length ? h('details', null, h('summary', null, 'Copy the added brands'), h('div.stack', null, h('textarea', { readonly: true, 'aria-label': 'Added brands' }, lines), h('div', null, copyBtn('Copy', lines)))) : null,
+      STAGE && h('p.small.soft', null, 'This version forgets requests and added brands when Streamlit restarts. Copy the added ones before a reboot, so they can go into the permanent list.')),
     block('Setup check', h('table', null, h('tbody', null, d.keys.map(k => h('tr', null, h('td', null, h('b', null, k.name), h('div.small.soft', null, k.for)), state[k.id] = h('td', null, h('span.tag.' + (k.ok ? 'good' : k.needed ? 'bad' : 'mid'), null, k.ok ? 'Set' : k.needed ? 'Missing' : 'Optional, not set'), !k.ok && h('div.small.soft', { style: 'overflow-wrap:anywhere' }, k.vars)))))),
       h('div', null, act('Test the keys', async () => { const r = await api('admin/test-keys', 'POST'); for (const [k, v] of Object.entries(r)) state[k].replaceChildren(h('span.tag.' + (v === 'Working' ? 'good' : 'bad'), null, v)); if (!Object.keys(r).length) toast('No keys to test yet.'); }), ' ',
         act('Test comment reading', async () => { const r = await api('admin/test-reading', 'POST'); state.reading.replaceChildren(bullets(r.lines), h('p.small.soft', null, '64 made-up comments in English, Hindi, Marathi and Roman Hindi. This is a small, hard set, not an accuracy figure for real comments.')); }, 'btn.small')),

@@ -6,8 +6,8 @@ import subprocess
 import pytest
 import requests
 
-from web.tests.test_web import server, signed_in  # noqa: F401, I001  (first: it sets the test settings)
-from web.server import brands, main, settings as S
+from web.tests.test_web import H, creator, server, signed_in  # noqa: F401, I001  (first: it sets the test settings)
+from web.server import brands, main, settings as S, store
 from web.server.main import FitIn
 from tools.pitch import fit
 
@@ -72,3 +72,41 @@ def test_every_built_in_brand_fits_the_form():
         assert "undefined" not in b["topics"]
     assert "Tata Sampann" in d["tata"] and "Tata Motors" in d["tata"] and d["loreal"] == ["L'Oréal"] and d["spices"] >= 5
     assert all(b["adults"] == "alcohol" for b in d["list"] if set(b["lists"]) & {"beer", "spirit"})
+
+
+def test_website_addresses():
+    ok = {"www.Brand.com": "https://www.brand.com", "http://brand.co.in/shop?x=1": "https://brand.co.in", " brand.shop ": "https://brand.shop"}
+    assert {k: brands.website(k) for k in ok} == ok
+    for bad in ("brand", "javascript:alert(1)", "ftp://brand.com", "http://127.0.0.1", "localhost", "https://a@brand.com", "br and.com", "https://", "http://[::1"):
+        assert brands.website(bad) == "", bad
+
+
+def test_a_request_is_checked_and_then_everyone_can_pick_the_brand(server):  # noqa: F811
+    with store.db() as con:
+        con.execute("DELETE FROM brand_requests")
+    ask = lambda c, name="Zorvex", site="www.zorvex.in": c.post("/intel/api/brands/request", json={"name": name, "website": site}, headers=H)  # noqa: E731
+    c = creator(server)
+    assert ask(c).status_code == 200 and ask(c, "zorvex").status_code == 400 and ask(c, "Other", "nothing").status_code == 400
+    for n in range(4):
+        assert ask(c, f"More {n}").status_code == 200
+    assert "five" in ask(c, "One too many").json()["detail"]
+    assert c.get("/intel/api/brands/added").json()["mine"][-1]["status"] == "new" and "brands" not in c.get("/intel/api/me").json()
+    rid = next(r["id"] for r in store.brand_requests() if r["name"] == "Zorvex")
+    yes = {"status": "added", "name": "Zorvex", "sells": "steel bottles", "topics": "bottle, Tiffin,bottle", "adults": ""}
+    assert c.post(f"/intel/api/admin/brands/{rid}", json=yes, headers=H).status_code == 403                    # a creator can't approve
+    signed_in(c, "second@pingnetwork.in")
+    assert ask(c).status_code == 200                                                                           # somebody else wants it too
+    signed_in(c, "boss@pingnetwork.in")
+    assert c.get("/intel/api/me").json()["brands"] == 5
+    assert c.post(f"/intel/api/admin/brands/{rid}", json={**yes, "topics": " , "}, headers=H).status_code == 400
+    assert c.post(f"/intel/api/admin/brands/{rid}", json=yes, headers=H).status_code == 200
+    assert c.post("/intel/api/admin/brands/nope", json=yes, headers=H).status_code == 404
+    assert c.get("/intel/api/me").json()["brands"] == 4
+    signed_in(c, "second@pingnetwork.in")
+    d = c.get("/intel/api/brands/added").json()
+    assert d["added"] == [{"name": "Zorvex", "sells": "steel bottles", "topics": "bottle, tiffin", "adults": ""}] and [m["status"] for m in d["mine"]] == ["added"]
+    assert "already in" in ask(c).json()["detail"]
+    signed_in(c, "boss@pingnetwork.in")
+    c.post(f"/intel/api/admin/brands/{rid}", json={"status": "declined", "note": "Closed company"}, headers=H)
+    mine = [r for r in store.brand_requests() if r["id"] == rid][0]
+    assert mine["status"] == "declined" and mine["note"] == "Closed company" and mine["name"] == "Zorvex"

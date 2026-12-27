@@ -373,6 +373,14 @@ Bacardi|rum and ready-to-drink cocktails|spirit|alcohol
 Old Monk|rum|spirit|alcohol`.trim().split('\n').map(l => { const [name, sells, lists, adults = '', also = ''] = l.split('|'); return { name, sells, lists: lists.split(' '), adults, also }; });
   const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/['’.]/g, '').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
   for (const b of list) { b.key = plain(b.name); b.rest = plain(b.also); b.goods = plain(b.sells); }
+  /** Brands that Ping added after a creator asked. They replace a built-in one with the same name. */
+  function add(more) {
+    for (const m of more) {
+      const b = { name: m.name, sells: m.sells, words: m.topics, adults: m.adults || '', key: plain(m.name), rest: '', goods: plain(m.sells) }, i = list.findIndex(x => x.key === b.key);
+      if (i < 0) list.push(b); else list[i] = b;
+    }
+  }
+  const has = name => list.some(b => b.key === plain(name));
   /** Name first, then other names, then what it sells, so "spices" finds spice brands too. */
   function find(text, most = 7) {
     const q = plain(text);
@@ -387,5 +395,5 @@ Old Monk|rum|spirit|alcohol`.trim().split('\n').map(l => { const [name, sells, l
     for (let i = 0; i < 12; i++) for (const a of all) if (a[i] && !out.includes(a[i])) out.push(a[i]);
     return out.slice(0, 14).join(', ');
   }
-  return { list, words, find, topics };
+  return { list, words, find, topics, add, has };
 })();

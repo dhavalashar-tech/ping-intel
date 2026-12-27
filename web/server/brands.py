@@ -5,6 +5,7 @@ import logging
 import re
 import threading
 from collections import OrderedDict
+from urllib.parse import urlsplit
 
 import requests
 
@@ -16,6 +17,20 @@ BUSINESS = re.compile(r"\b(compan(y|ies)|brands?|manufacturers?|makers?|retailer
 NOT = re.compile(r"\b(disambiguation|family name|film|album|song|novel|village|record label|railway)\b", re.I)
 _seen: OrderedDict[str, list] = OrderedDict()
 _lock = threading.Lock()
+
+
+def website(given: str) -> str:
+    """'www.brand.com/shop' -> 'https://www.brand.com'. '' when it isn't a public website address."""
+    t = given.strip()
+    t = t if re.match(r"https?://", t, re.I) else "https://" + t
+    try:
+        u = urlsplit(t)
+        host = (u.hostname or "").encode("idna").decode().lower()
+    except ValueError:
+        return ""
+    if u.scheme.lower() not in ("http", "https") or u.username or not re.fullmatch(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24}|xn--[a-z0-9-]+)", host):
+        return ""
+    return f"https://{host}"
 
 
 def look_up(q: str) -> list[dict]:

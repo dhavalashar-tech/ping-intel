@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS copies (job TEXT PRIMARY KEY, email TEXT, tool TEXT, 
 CREATE TABLE IF NOT EXISTS decisions (job TEXT, tool TEXT, status TEXT, attempts INTEGER, lines INTEGER, facts INTEGER, corrected INTEGER,
   removed INTEGER, reviewed INTEGER, why TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS costs (job TEXT, quota TEXT, status TEXT, calls INTEGER, input INTEGER, output INTEGER, usd REAL, unpriced INTEGER, at REAL);
+CREATE TABLE IF NOT EXISTS brand_requests (id TEXT PRIMARY KEY, email TEXT, name TEXT, website TEXT, status TEXT, sells TEXT, topics TEXT, adults TEXT, note TEXT, at REAL, done REAL);
 CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, ref TEXT, email TEXT, tool TEXT, amount INTEGER, url TEXT, test INTEGER,
   created REAL, status TEXT DEFAULT 'open', paid REAL, payment_id TEXT DEFAULT '', job TEXT DEFAULT '');
 """
@@ -261,6 +262,54 @@ def add_decision(jid: str, d: dict) -> None:
 def list_decisions(n: int = 30) -> list[dict]:
     with db() as c:
         return [dict(r) for r in c.execute("SELECT * FROM decisions ORDER BY at DESC LIMIT ?", (n,))]
+
+
+def ask_brand(email: str, name: str, website: str) -> str:
+    """'' when saved, otherwise what is in the way: 'waiting', 'added' or 'many'."""
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        rows = [dict(r) for r in c.execute("SELECT email, name, status FROM brand_requests")]
+        same = [r for r in rows if r["name"].casefold() == name.casefold()]
+        if any(r["status"] == "added" for r in same):
+            return "added"
+        if any(r["status"] == "new" and r["email"] == email for r in same):
+            return "waiting"
+        if sum(r["status"] == "new" and r["email"] == email for r in rows) >= 5:
+            return "many"
+        c.execute("INSERT INTO brand_requests VALUES (?,?,?,?,'new','','','','',?,NULL)", (secrets.token_urlsafe(9), email, name, website, time.time()))
+        c.execute("COMMIT")
+    return ""
+
+
+def brand_requests(email: str | None = None) -> list[dict]:
+    """Waiting ones first. With an email: only that person's."""
+    with db() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM brand_requests WHERE ? IS NULL OR email=? ORDER BY status<>'new', at DESC LIMIT 300", (email, email))]
+
+
+def waiting_brands() -> int:
+    with db() as c:
+        return c.execute("SELECT COUNT(DISTINCT lower(name)) FROM brand_requests WHERE status='new'").fetchone()[0]
+
+
+def added_brands() -> list[dict]:
+    with db() as c:
+        rows = [dict(r) for r in c.execute("SELECT name, sells, topics, adults FROM brand_requests WHERE status='added' ORDER BY done DESC")]
+    return list({r["name"].casefold(): r for r in reversed(rows)}.values())
+
+
+def answer_brand(rid: str, status: str, name: str, sells: str, topics: str, adults: str, note: str) -> bool:
+    """One answer for everybody who is waiting for the same brand from the same website."""
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute("SELECT * FROM brand_requests WHERE id=?", (rid,)).fetchone()
+        if not r:
+            return False
+        ids = [rid] + [x["id"] for x in c.execute("SELECT id, name FROM brand_requests WHERE status='new' AND website=? AND id<>?", (r["website"], rid)) if x["name"].casefold() == r["name"].casefold()]
+        for i in ids:
+            c.execute("UPDATE brand_requests SET status=?, name=?, sells=?, topics=?, adults=?, note=?, done=? WHERE id=?", (status, name or r["name"], sells, topics, adults, note, time.time(), i))
+        c.execute("COMMIT")
+    return True
 
 
 def add_cost(jid: str, quota: str, status: str, c: dict) -> None:

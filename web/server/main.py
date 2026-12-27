@@ -173,6 +173,8 @@ def me(request: Request):
         base |= {"prices": S.PRICES, "pay_test": pay.test_mode(), "waiting": {p["tool"]: p["url"] for p in store.unpaid(u["email"], time.time() - pay.OPEN_FOR)}}
     if u["role"] == "creator":
         base["paid"] = store.paid_runs(u["email"])
+    if u["role"] == "admin":
+        base["brands"] = store.waiting_brands()                  # brand requests to look at
     quotas = [*S.QUOTAS, *(q for q in S.PAID_ONLY if u["role"] == "creator" and pay.sells(q))]
     return {**base, "user": {k: u[k] for k in ("email", "name", "picture", "role", "viewing")}, **store.month_words(),
             "usage": {t: {"used": used.get(t, 0), "limit": limit_for(u, t)} for t in quotas}}
@@ -368,6 +370,50 @@ def brand_search(q: str = "", u=Depends(current_user)):
         return {"brands": []}
     mine.append(now)
     return {"brands": brands.look_up(q)}
+
+
+class BrandAsk(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    website: str = Field(min_length=4, max_length=200)
+
+
+@app.get("/api/brands/added")
+def brands_added(u=Depends(current_user)):
+    """Brands that Ping added after a request, and what became of this person's own requests."""
+    return {"added": store.added_brands(), "mine": [{k: r[k] for k in ("name", "website", "status", "note")} for r in store.brand_requests(u["email"])[:10]]}
+
+
+@app.post("/api/brands/request")
+def brand_ask(b: BrandAsk, u=Depends(current_user)):
+    name, site = " ".join(b.name.split()), brands.website(b.website)
+    if len(name) < 2:
+        raise ToolError("Write the brand's name.")
+    if not site:
+        raise ToolError("That doesn't look like a website address. Example: www.brand.com")
+    why = store.ask_brand(u["email"], name, site)
+    if why:
+        raise ToolError({"added": f"{name} is already in the suggestions. Type its name in the Brand box.", "waiting": f"You already asked for {name}. We're checking it.",
+                         "many": "You have five brands waiting already. Please wait until we've checked them."}[why])
+    return {"ok": True}
+
+
+class BrandAnswer(BaseModel):
+    status: Literal["added", "declined"]
+    name: str = Field("", max_length=80)
+    sells: str = Field("", max_length=200)
+    topics: str = Field("", max_length=600)
+    adults: Literal["", "alcohol", "tobacco", "gambling", "adult"] = ""
+    note: str = Field("", max_length=200)
+
+
+@app.post("/api/admin/brands/{rid}")
+def brand_answer(rid: str, b: BrandAnswer, u=Depends(admin_user)):
+    name, sells, topics = " ".join(b.name.split()), " ".join(b.sells.split()), ", ".join(fit.split(b.topics))
+    if b.status == "added" and (len(name) < 2 or len(sells) < 3 or not topics):
+        raise ToolError("Fill in the name, what the brand sells and the words viewers use for it.")
+    if not store.answer_brand(rid, b.status, name, sells, topics, b.adults, b.note.strip()):
+        raise HTTPException(404, "That request wasn't found.")
+    return {"ok": True}
 
 
 @app.post("/api/fit")
@@ -598,7 +644,7 @@ def admin(u=Depends(admin_user)):
     store.cleanup()
     return {"keys": S.key_status(), "limits": store.limits(), "access": store.access(), "people": [
         {**p, "role": auth.role_of(p["email"], p["hd"])} for p in store.usage_table()],
-        "payments": store.list_payments(), "costs": store.list_costs(), "cases": store.list_cases(), "decisions": store.list_decisions(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
+        "payments": store.list_payments(), "costs": store.list_costs(), "brands": store.brand_requests(), "cases": store.list_cases(), "decisions": store.list_decisions(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
         "days": S.RETENTION_DAYS, "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
 
 
