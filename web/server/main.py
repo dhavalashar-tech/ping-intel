@@ -709,6 +709,25 @@ def design_save(b: DesignIn, u=Depends(admin_user)):
     return design_view()
 
 
+class Wish(BaseModel):
+    text: str = Field(max_length=300)
+
+
+@app.post("/api/admin/design/suggest")
+def design_suggest(b: Wish, u=Depends(admin_user)):
+    """Another AI suggests looks from the admin's words. It is sent those words only, never anything about a creator."""
+    from tools.engine import ai
+    if not (S.env("GEMINI_API_KEY") or S.env("ANTHROPIC_API_KEY")):
+        raise ToolError("An AI key is needed for this. You can still choose the colours yourself.")
+    try:
+        looks, who = design.suggest(b.text, ai.second)
+    except design.Unusable as e:
+        raise ToolError(str(e)) from None
+    except Exception:
+        raise ToolError("The AI didn't answer this time. Try again, or choose the colours yourself.") from None
+    return {"looks": looks, "by": who}
+
+
 @app.get("/api/admin/design/sample/{kind}.pdf")
 def design_sample(kind: str, u=Depends(admin_user)):
     """A sample report with made-up numbers in the saved template, also while the switch is off."""

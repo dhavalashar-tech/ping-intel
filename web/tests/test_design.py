@@ -142,3 +142,37 @@ def test_white_label_stays_without_a_logo():
     white = design.draw_with(design.template(s), lambda: channels.build(dict(data), made.START, made.END, "pitch", {}, {"brand": "B", "white": True}))
     plain = channels.build(dict(data), made.START, made.END, "pitch", {}, {"brand": "B", "white": True})
     assert design.differs(plain, white) == "" and len(PdfReader(io.BytesIO(white)).pages[0].images) == len(PdfReader(io.BytesIO(plain)).pages[0].images)
+
+
+# ---------- a look suggested by another AI ----------
+LOOK = {"name": "Royal", "cover": "#302060", "main": "#281850", "accent": "#C04020", "heading": "bar", "cover_style": "side", "square": True}
+
+
+def test_another_ai_gets_the_wish_only_and_its_looks_are_checked():
+    seen = []
+
+    def ask(p):
+        seen.append(p)
+        return {"looks": [LOOK, {**LOOK, "name": "Pale", "cover": "#FFEE00", "main": "#99CCFF", "accent": "#FFFFFF", "heading": "wild", "square": "yes"}, {"name": "x"}, None, 5, {**LOOK, "cover": "red"}]}, "Gemini"
+    looks, who = design.suggest("  dark {green}  please ", ask)
+    assert who == "Gemini" and [x["name"] for x in looks] == ["Royal", "Pale"] and seen == [design.SUGGEST.format(headings=json.dumps(list(design.HEADINGS)), covers=json.dumps(list(design.COVERS)), wish='"dark {green} please"')]
+    assert looks[1]["heading"] == "line" and looks[1]["square"] is False
+    for x in looks:
+        design.own(x)
+    for bad in ({}, None, {"looks": "no"}, {"looks": [{}]}):
+        with pytest.raises(design.Unusable):
+            design.suggest("dark green", lambda p: (bad, "Gemini"))
+    with pytest.raises(design.Unusable):
+        design.suggest(" ", lambda p: pytest.fail("asked without a wish"))
+
+
+def test_suggesting_is_for_admins_and_saves_nothing(server, monkeypatch):  # noqa: F811
+    from tools.engine import ai
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    monkeypatch.setattr(ai, "second", lambda p, usage=None: ({"looks": [LOOK]}, "Gemini"))
+    assert creator(server, 1).post("/intel/api/admin/design/suggest", json={"text": "dark"}, headers=H).status_code == 403
+    boss = signed_in(server, "boss@pingnetwork.in")
+    r = boss.post("/intel/api/admin/design/suggest", json={"text": "dark green"}, headers=H).json()
+    assert r == {"looks": [{**LOOK}], "by": "Gemini"} and store.get_setting("design", None) is None
+    monkeypatch.setattr(ai, "second", lambda p, usage=None: 1 / 0)
+    assert boss.post("/intel/api/admin/design/suggest", json={"text": "dark green"}, headers=H).status_code == 400

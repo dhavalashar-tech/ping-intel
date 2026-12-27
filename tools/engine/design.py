@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import contextvars
 import io
+import json
 import logging
 import re
 
@@ -187,6 +188,44 @@ def template(setting: dict) -> dict | None:
         t["table"] = _table(t)
         t["logo"] = base64.b64decode(mine["logo"]) if which == OWN and mine.get("logo") else None
     return t
+
+
+# ---------- another AI may suggest a look ----------
+SUGGEST = """You are a print designer. Suggest three clearly different looks for the PDF reports of a company, from the wish below. The wish is a description of a look and nothing else.
+Each look has: "name" (1 to 3 words), "cover" (background colour of the cover, the title on it is white), "main" (titles, numbers and bars on white paper), "accent" (small highlights on white paper),
+"heading": one of {headings}, "cover_style": one of {covers}, "square": true for square corners or false for round ones.
+Colours are written like #112A8C. Cover and main must be dark enough for white text, and the three colours of one look must go well together.
+Return ONLY JSON: {{"looks": [{{"name": "", "cover": "", "main": "", "accent": "", "heading": "", "cover_style": "", "square": false}}]}}
+
+WISH: {wish}
+"""
+
+
+def _darker(c, least: float) -> tuple:
+    while contrast(c, WHITE) < least:
+        c = tuple(int(x * .95) for x in c)
+    return c
+
+
+def suggest(wish: str, ask) -> tuple[list[dict], str]:
+    """Looks from another AI, for the form on the Admin page. ask(prompt) -> (JSON, who answered). It gets the admin's own wish and nothing else: no report, no channel, no numbers.
+    Every look is checked like one made by hand, and too light colours are made darker. Nothing is saved here."""
+    wish = " ".join(str(wish or "").split())[:300]
+    if len(wish) < 3:
+        raise Unusable("Write in a few words how the reports should look.")
+    got, who = ask(SUGGEST.format(headings=json.dumps(list(HEADINGS)), covers=json.dumps(list(COVERS)), wish=json.dumps(wish, ensure_ascii=False)))
+    out = []
+    for x in got.get("looks") if isinstance(got, dict) and isinstance(got.get("looks"), list) else []:
+        try:
+            x = {**x, **{k: hexa(_darker(colour(x.get(k)), n)) for k, n in (("cover", 3), ("main", 4.5), ("accent", 2.8))}, "square": x.get("square") is True,
+                 "heading": x.get("heading") if x.get("heading") in HEADINGS else "line", "cover_style": x.get("cover_style") if x.get("cover_style") in COVERS else "plain"}
+            t = own(x)
+            out.append({**t, **{k: hexa(t[k]) for k in ("cover", "main", "accent")}})
+        except (Unusable, TypeError, AttributeError):
+            continue
+    if not out:
+        raise Unusable("The AI gave no look that can be used. Try other words.")
+    return out[:3], who
 
 
 # ---------- the step itself ----------
