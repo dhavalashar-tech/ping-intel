@@ -65,7 +65,7 @@ INVITED_EMAILS = "someone@gmail.com"    # who else may sign in
 # DEMO_PASSWORD = ""                    # optional shared backup password, signs in as admin
 # RAZORPAY_KEY_ID = "rzp_test_..."      # optional, lets creators buy an extra run. Test keys only here
 # RAZORPAY_KEY_SECRET = ""
-# RUN_PRICES = "audience=75,audience_channel=100,diagnosis=250,pitch=1000,pitch_white=1200"   # rupees, these are the defaults
+# RUN_PRICES = "audience=75,audience_channel=100,diagnosis=250,pitch=1000,pitch_white=1200,fit=100"   # rupees, these are the defaults
 
 [auth]
 redirect_uri = "https://YOUR-APP.streamlit.app/oauth2callback"
@@ -86,6 +86,12 @@ In the Google Cloud OAuth client add two redirect addresses: `https://YOUR-APP.s
 5. Put both in the server's settings or Streamlit Secrets (above the first `[section]`): `DRIVE_COPY_URL` and `DRIVE_COPY_KEY`. Restart, then press Test the keys on the Admin page.
 
 "Anyone" only means the app can reach it without a Google sign-in; requests without the key are refused. The script deletes copies 30 days after the report was made, every night, even if the app is off.
+
+## The brand fit check
+
+`tools/pitch/fit.py` decides whether a channel suits a brand, with code only. Weights, limits and the verdict rules are at the top of that file and in `decide()`. A brand pitch opens only from a finished check that said Strong fit or Possible fit (`passed_fit` in `web/server/main.py`), so nobody pays for a pitch after a no. A check costs YouTube quota but no AI. The Admin page shows what checks and pitches really spent on Claude (`tools/engine/meter.py`).
+
+Known gaps: words are matched as written, so topics in another language must be typed in; the paid promotion label only exists where the creator set it; strikes and disputes are what the person says; views by country, age and gender include people reached by ads.
 
 ## The check before a report is released
 

@@ -93,6 +93,8 @@ class Facts:
                 for v in rows:
                     self._video(v["title"], [v.get(k) for k in ("views", "subs", "shares", "saves", "ad_views", "views_without_ads")],
                                 [v.get("pct_viewed"), v.get("engagement"), v.get("pct_viewed_without_ads")], v)
+        for v in (data.get("fit") or {}).get("videos") or []:
+            self._video(v["title"], [v["views"], v["ad_views"], v["own_views"]], [], v)
         for f in (life.get("top"), data.get("videos"), data.get("recent")):
             if f is None or getattr(f, "empty", True) or "title" not in f:
                 continue
@@ -316,6 +318,7 @@ def lines(data: dict) -> list[dict]:
     each(b, "decoded", "say", "means")
     each(b, "reasons_for", "say")
     each(b, "reasons_against", "say")
+    each(b, "ideas", "say")
     rd = data.get("recent_decode") or {}
     each(rd, "takeaways", "say")
     each(rd, "brand_takeaways", "say")
@@ -391,6 +394,8 @@ def _source(data: dict, start, end) -> str:
         src["best_ever"] = json.loads(organic.ranked(top)[cols].head(50).to_json(orient="records"))
     if data.get("comments_sample"):                    # some lines come from comments: the reviewer must see those too
         src["viewer_comments"] = data["comments_sample"]
+    if data.get("fit"):
+        src["fit_videos"], src["fit_comments"] = data["fit"]["videos"], [c["text"] for c in data["fit"]["comments"]]
     return json.dumps(src, ensure_ascii=False)
 
 

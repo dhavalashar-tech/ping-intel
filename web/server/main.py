@@ -20,7 +20,7 @@ from .auth import admin_user, current_user, staff
 from .engines import audience, channels, matcher, reupload
 from . import drive, pay
 from .jobs import ToolError, submit
-from tools.pitch import db as pitch_db
+from tools.pitch import db as pitch_db, fit
 
 REGION = Literal["IN", "AE", "US", "GB"]
 
@@ -180,7 +180,7 @@ def me(request: Request):
 
 # ---------- extra runs ----------
 class Buy(BaseModel):
-    tool: Literal["audience", "audience_channel", "reupload", "matcher", "pitch", "pitch_white", "diagnosis"]
+    tool: Literal["audience", "audience_channel", "reupload", "matcher", "pitch", "pitch_white", "fit", "diagnosis"]
 
 
 @app.post("/api/pay")
@@ -210,7 +210,7 @@ def run(u: dict, tool: str, title: str, fn, quota: str = "") -> dict:
     except store.LimitReached:
         if u["role"] == "creator" and pay.sells(quota):
             raise HTTPException(429, f"This needs a paid run (₹{S.PRICES[quota]:,}). Open the tool's page to buy one.")
-        raise HTTPException(429, f"You've used all your {'My Media Kit' if tool == 'pitch' and not staff(u) else S.QUOTAS[quota]}{'' if quota == 'ranks' else ' runs'} for this month. They reset on the 1st. "
+        raise HTTPException(429, f"You've used all your {'My Media Kit' if quota == 'pitch' and not staff(u) else S.QUOTAS[quota]}{'' if quota in ('ranks', 'fit') else ' runs'} for this month. They reset on the 1st. "
                                  "Need more? Write to partner.support@pingnetwork.in.")
 
 
@@ -336,13 +336,59 @@ def experiment_csv(eid: int, label: Literal["before", "after"] = Form(), file: U
     return {"rows": matcher.upload(eid, label, data, owner_of(u))}
 
 
+AGE = Literal["13-17", "18-24", "25-34", "35-44", "45-54", "55-64", "65-"]
+
+
+class FitIn(BaseModel):
+    channel_id: str
+    brand: str = Field(min_length=2, max_length=80)
+    about: str = Field(min_length=3, max_length=300)
+    topics: str = Field(min_length=2, max_length=600)          # words that viewers use for the brand's products
+    age_from: AGE = "13-17"
+    age_to: AGE = "65-"
+    gender: Literal["any", "female", "male"] = "any"
+    countries: str = Field("", max_length=60, pattern=r"^([A-Z]{2}(,[A-Z]{2})*)?$")          # empty: sells everywhere
+    restricted: Literal["", "alcohol", "tobacco", "gambling", "adult"] = ""
+    competitors: str = Field("", max_length=300)
+    price: str = Field("", max_length=80)
+    goal: str = Field("", max_length=200)
+    trouble: bool = False
+
+
+@app.post("/api/fit")
+def fit_check(b: FitIn, u=Depends(current_user)):
+    row = allowed_channel(u, b.channel_id)
+    ages = list(fit.AGES[fit.AGES.index(b.age_from):fit.AGES.index(b.age_to) + 1])
+    if not ages:
+        raise ToolError("The youngest age has to come before the oldest.")
+    topics, countries = fit.split(b.topics), [x for x in dict.fromkeys(b.countries.split(",")) if x]
+    if not topics or not b.brand.strip() or not b.about.strip():
+        raise ToolError("Fill in the brand, what it sells and the words viewers use for it.")
+    if len(ages) == len(fit.AGES) and b.gender == "any" and not countries:
+        raise ToolError("Say who the brand wants to reach: pick a country, an age group or a gender. Otherwise every channel would fit.")
+    brief = {"brand": b.brand.strip(), "about": b.about.strip(), "topics": topics, "ages": ages, "gender": b.gender, "countries": countries, "restricted": b.restricted,
+             "competitors": fit.split(b.competitors, 10), "price": b.price.strip(), "goal": b.goal.strip(), "trouble": b.trouble}
+    return run(u, "pitch", f"Fit check: {row['channel_title'] or b.channel_id} and {brief['brand']}", channels.fit_check(row, brief), "fit")
+
+
+def passed_fit(jid: str, u: dict, cid: str) -> dict:
+    """The person's own finished check for this channel. Without a yes there is no brand pitch, for the team too."""
+    j = own_job(jid, u)
+    f = json.loads(j["result"] or "{}")
+    if f.get("kind") != "fit" or f["channel"]["id"] != cid:
+        raise ToolError("Run the fit check for this channel and brand first.")
+    if f["verdict"] not in fit.PASS:
+        raise ToolError(f"The fit check said \"{f['verdict']}\", so no pitch is made for {f['brand']}.")
+    return f
+
+
 class ReportIn(BaseModel):
     channel_id: str
     mode: Literal["pitch", "diagnosis"]
     start: date
     end: date
-    brand: str = Field("", max_length=80)
-    about: str = Field("", max_length=300)
+    brand: str = Field("", max_length=80)              # only to refuse a pitch that skipped the check: the brand comes from the check itself
+    fit: str = Field("", max_length=40)                # the finished fit check
     contact: str = Field("", max_length=120)
     booking: str = Field("", max_length=200)
     revenue: bool = False
@@ -357,7 +403,12 @@ def report(b: ReportIn, u=Depends(current_user)):
     white = b.white and b.mode == "pitch"
     if white and not staff(u) and not pay.sells("pitch_white"):
         raise ToolError("Reports without Ping branding aren't on sale yet.")
-    opts = b.model_dump(include={"brand", "about", "contact", "booking", "revenue"}) | {"white": white}
+    opts = b.model_dump(include={"contact", "booking", "revenue"}) | {"white": white}
+    if b.mode == "pitch" and (b.fit or b.brand.strip()):
+        if not b.fit:
+            raise ToolError("Run the fit check for this brand first. The pitch opens from its result.")
+        f = passed_fit(b.fit, u, b.channel_id)
+        opts |= {"fit": f, "brand": f["brand"], "about": f["brief"]["about"], "revenue": False}          # a brand never sees what the creator earns
     return run(u, b.mode, row["channel_title"] or b.channel_id, channels.make(row, b.mode, b.start, b.end, opts), "pitch_white" if white and not staff(u) else "")
 
 
@@ -532,7 +583,7 @@ def admin(u=Depends(admin_user)):
     store.cleanup()
     return {"keys": S.key_status(), "limits": store.limits(), "access": store.access(), "people": [
         {**p, "role": auth.role_of(p["email"], p["hd"])} for p in store.usage_table()],
-        "payments": store.list_payments(), "cases": store.list_cases(), "decisions": store.list_decisions(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
+        "payments": store.list_payments(), "costs": store.list_costs(), "cases": store.list_cases(), "decisions": store.list_decisions(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
         "days": S.RETENTION_DAYS, "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
 
 
@@ -602,7 +653,7 @@ def test_reading(u=Depends(admin_user)):
         f"Second reader: {s.get('by') or 'did not answer'}, disputed {s.get('disputed', 0)} of {s.get('checked', 0)}"]}
 
 
-Limits = dict[Literal["audience", "reupload", "matcher", "pitch", "diagnosis", "ranks"], int]
+Limits = dict[Literal["audience", "reupload", "matcher", "pitch", "diagnosis", "ranks", "fit"], int]
 
 
 class AdminIn(BaseModel):

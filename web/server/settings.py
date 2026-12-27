@@ -72,19 +72,20 @@ SOLD = {
     "audience_channel": "Audience Voice Notes: a channel's latest videos",
     "diagnosis": "Channel Diagnosis: one report",
     "pitch": "My Media Kit: one brand pitch",
+    "fit": "My Media Kit: one brand fit check",
     "pitch_white": "My Media Kit: one report without Ping branding",
     "matcher": "Suggested Feed Matcher: one comparison",
     "reupload": "Reupload Finder: one scan",
 }
 PAID_ONLY = {"audience_channel": "audience", "pitch_white": "pitch"}
-PRICES = {t.strip(): int(p) for t, _, p in (x.partition("=") for x in env("RUN_PRICES", "audience=75,audience_channel=100,diagnosis=250,pitch=1000,pitch_white=1200").split(","))
+PRICES = {t.strip(): int(p) for t, _, p in (x.partition("=") for x in env("RUN_PRICES", "audience=75,audience_channel=100,diagnosis=250,pitch=1000,pitch_white=1200,fit=100").split(","))
           if t.strip() in SOLD and p.strip().isdigit() and int(p) > 0}
-# What is counted. A rank check is part of the Feed Matcher but uses no AI, so it has a limit of its own.
-QUOTAS = {**TOOLS, "ranks": "Search rank checks"}
+# What is counted. Rank checks (Feed Matcher) and brand fit checks (Pitch) use no AI, so they have limits of their own.
+QUOTAS = {**TOOLS, "ranks": "Search rank checks", "fit": "Brand fit checks"}
 # Runs per person per calendar month (India time). An admin changes these on the Admin page. None = no limit.
 DEFAULT_LIMITS = {
-    "team": {"audience": 40, "reupload": 20, "matcher": 40, "pitch": 40, "diagnosis": 40, "ranks": 100},
-    "creator": {"audience": 3, "reupload": 2, "matcher": 3, "pitch": 1, "diagnosis": 1, "ranks": 10},
+    "team": {"audience": 40, "reupload": 20, "matcher": 40, "pitch": 40, "diagnosis": 40, "ranks": 100, "fit": 100},
+    "creator": {"audience": 3, "reupload": 2, "matcher": 3, "pitch": 1, "diagnosis": 1, "ranks": 10, "fit": 3},
 }
 
 

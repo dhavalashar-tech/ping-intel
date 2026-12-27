@@ -8,6 +8,7 @@ import time
 
 import requests
 
+from tools.engine import meter
 from tools.pitch import voice
 
 log = logging.getLogger("ping_intel")
@@ -18,6 +19,7 @@ _lock = threading.Lock()
 
 
 def _count(usage: dict | None, model: str, tin: int, tout: int) -> None:
+    meter.add(model, tin, tout)
     if usage is not None:
         with _lock:
             u = usage.setdefault(model, {"calls": 0, "input": 0, "output": 0})

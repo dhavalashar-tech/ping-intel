@@ -79,6 +79,7 @@ const BUY = {
   diagnosis: { free: n => n === 1 ? 'Diagnosis' : n + ' Diagnosis reports', line: 'Run one more Diagnosis' },
   pitch: { free: n => n === 1 ? 'brand pitch' : n + ' brand pitches', line: 'Make one more brand pitch' },
   pitch_white: { line: 'Make one report without Ping\'s name or logo' },
+  fit: { free: n => n === 1 ? 'fit check' : n + ' fit checks', line: 'Check one more brand' },
   matcher: { free: n => n === 1 ? 'comparison' : n + ' comparisons', line: 'Compare one more video' },
   reupload: { free: n => n === 1 ? 'scan' : n + ' scans', line: 'Run one more scan' },
 };
@@ -105,12 +106,12 @@ function buy(q) {
 }
 function usedUp(q) {
   if (me.prices?.[q]) return h('div.note.stack', null, me.usage[q].limit ? h('p', null, h('b', null, `You've used your free ${BUY[q].free(me.usage[q].limit)} for ${me.month}.`), ` You get more on ${me.resets}, or you can continue now.`) : null, buy(q));
-  const what = q === 'ranks' ? 'rank check' : tool(q).name;
-  return h('div.note', null, h('b', null, `You've used all your ${what}${q === 'ranks' ? 's' : ' runs'} for ${me.month}`), h('p', null, `They reset on ${me.resets}. Your earlier reports still open.`), isCreator() ? [h('p', { style: 'margin:10px 0' }, 'Need more before then?'), talk(what), h('p.small', { style: 'margin-top:10px' }, `Or write to ${SUPPORT}.`)] : h('p', null, 'Ask an admin if you need more.'));
+  const what = q === 'ranks' ? 'rank check' : q === 'fit' ? 'fit check' : tool(q).name;
+  return h('div.note', null, h('b', null, `You've used all your ${what}${q === 'ranks' || q === 'fit' ? 's' : ' runs'} for ${me.month}`), h('p', null, `They reset on ${me.resets}. Your earlier reports still open.`), isCreator() ? [h('p', { style: 'margin:10px 0' }, 'Need more before then?'), talk(what), h('p.small', { style: 'margin-top:10px' }, `Or write to ${SUPPORT}.`)] : h('p', null, 'Ask an admin if you need more.'));
 }
 /** Form that sends its fields as JSON and opens the running report. */
 function toolForm(path, button, fields, shape, q) {
-  const quota = path === 'matcher/ranks' ? 'ranks' : q || (path === 'report' ? location.hash.slice(1) : path === 'audience/channel' && me.prices?.audience_channel ? 'audience_channel' : path.split('/')[0]);
+  const quota = path === 'fit' ? 'fit' : path === 'matcher/ranks' ? 'ranks' : q || (path === 'report' ? location.hash.slice(1) : path === 'audience/channel' && me.prices?.audience_channel ? 'audience_channel' : path.split('/')[0]);
   if (left(quota) === 0) return usedUp(quota);
   const b = h('button.btn.go', { type: 'submit' }, button);
   return h('form.stack', { onsubmit: async e => {
@@ -147,7 +148,7 @@ const TEAM_TOOLS = [
 ];
 /* A creator works on one channel, their own, so they start with its check-up and the pitch becomes their media kit. */
 const MINE = {
-  pitch: { name: 'My Media Kit', short: 'My Media Kit', line: 'Show brands why you fit', intro: 'A brand-ready report about your channel, from your own YouTube Analytics. Name a brand to check how well you fit.', give: 'Your connected channel, and a brand if you have one in mind', get: 'A PDF to send to brands, with your audience, best content and a clear fit verdict' },
+  pitch: { name: 'My Media Kit', short: 'My Media Kit', line: 'Show brands why you fit', intro: 'A brand-ready report about your channel, from your own YouTube Analytics. Name a brand and check the fit first.', give: 'Your connected channel, and a brand if you have one in mind', get: 'A PDF to send to brands, with your audience, best content and a clear fit verdict' },
   diagnosis: { intro: 'A full check-up of your channel: what works, what needs fixing, and what to do first.', give: 'Your connected channel and a date range' },
   audience: { give: 'Any public video link, or your connected channel' },
 };
@@ -172,9 +173,10 @@ function signIn(cls = 'btn.go', side = '') {
 }
 const back = t => h('a.btn.back', { href: t ? '#' + t.id : '#home' }, t ? `Back to ${t.short}` : me.user ? 'Back to your tools' : 'Back to the home page');
 function head(t, extra) {
-  const u = me.user && me.usage[t.id], r = t.id === 'matcher' && me.user && me.usage.ranks;
+  const u = me.user && me.usage[t.id], r = t.id === 'matcher' && me.user && me.usage.ranks, f = t.id === 'pitch' && me.user && me.usage.fit;
   return h('div.head', null, h('div.wrap', null, back(location.hash.startsWith('#job-') ? t : null), h('h1', null, t.name), h('p', null, t.intro),
-    u && h('span.use', null, u.limit == null ? `${u.used} runs this month` : `${leftText(t.id, r ? ' comparisons' : ' runs')} this month`), r && h('span.use', { style: 'margin-left:8px' }, r.limit == null ? `${r.used} rank checks` : leftText('ranks', ' rank checks')), extra));
+    u && h('span.use', null, u.limit == null ? `${u.used} runs this month` : `${leftText(t.id, r ? ' comparisons' : t.id === 'pitch' ? ' reports' : ' runs')} this month`), r && h('span.use', { style: 'margin-left:8px' }, r.limit == null ? `${r.used} rank checks` : leftText('ranks', ' rank checks')),
+    f && h('span.use', { style: 'margin-left:8px' }, f.limit == null ? `${f.used} fit checks` : leftText('fit', ' fit checks')), extra));
 }
 
 /* ---------- home: the launch ----------
@@ -361,16 +363,56 @@ function reportForm(mode, { channels, ready }) {
       field('Channel', connectedPicker(channels)),
       periods(),
       h('div.two', null, field('From', h('input', { name: 'start', type: 'date', required: true, value: ago(30), max: local(new Date()) })), field('To', h('input', { name: 'end', type: 'date', required: true, value: ago(3), max: local(new Date()) }), 'YouTube data is 2 to 3 days behind.')),
-      pitch && [h('div.two', null, field('Brand', h('input', { name: 'brand', maxlength: 80, placeholder: 'e.g. Tata Sampann' }), 'Leave empty for a general media kit.'), field('What does the brand sell?', h('input', { name: 'about', maxlength: 300, placeholder: 'e.g. packaged spices for home cooks' }), 'Optional, makes the fit check better')),
-        h('div.two', null, field('Contact email on the last page', h('input', { name: 'contact', type: 'email', value: me.user.email })), field('Booking link', h('input', { name: 'booking', maxlength: 200 }), 'Optional')),
+      pitch && [h('div.two', null, field('Contact email on the last page', h('input', { name: 'contact', type: 'email', value: me.user.email })), field('Booking link', h('input', { name: 'booking', maxlength: 200 }), 'Optional')),
         h('label.tick', null, h('input', { type: 'checkbox', name: 'revenue' }), h('span', null, 'Include estimated revenue. Usually left out of reports for brands.')),
         !isCreator() && h('label.tick', null, h('input', { type: 'checkbox', name: 'white' }), h('span', null, 'White label: leave out Ping\'s name and logo'))],
     ], d => ({ ...d, mode, revenue: !!d.revenue, white: clean || !!d.white }), clean && 'pitch_white');
+  if (pitch && ok.length) return [h('h2', null, 'Is this brand a fit?'), h('p', null, 'Start here. We measure the fit from YouTube\'s own numbers. If the answer is yes, the pitch opens from the result.'), fitForm(ok),
+    h('details', { style: 'margin-top:26px' }, h('summary', null, 'Make a general media kit, without a brand'), h('div.stack', null, form(isCreator() ? 'Make my media kit' : 'Make the media kit', false),
+      white && [h('h3', null, 'White-label media kit'), h('p', null, 'The same report, without Ping\'s name or logo anywhere in it.'), form('Make it without branding', true)])), channelManager(channels)];
   return [
     h('h2', null, pitch ? (isCreator() ? 'Make my media kit' : 'Make a brand pitch') : isCreator() ? 'Check my channel' : 'Diagnose a channel'),
-    ok.length ? [form(pitch ? (isCreator() ? 'Make my media kit' : 'Make the pitch') : 'Run the diagnosis', false),
-      white && [h('h2', { style: 'margin-top:26px' }, 'White-label media kit'), h('p', null, 'The same report, without Ping\'s name or logo anywhere in it.'), form('Make it without branding', true)]] : h('p', null, isCreator() ? 'Connect your channel first. You approve once, and can remove access at any time.' : 'Connect a channel first. The owner approves once, then you can run reports any time.'),
+    ok.length ? form('Run the diagnosis', false) : h('p', null, isCreator() ? 'Connect your channel first. You approve once, and can remove access at any time.' : 'Connect a channel first. The owner approves once, then you can run reports any time.'),
     channelManager(channels)];
+}
+
+const SELLS = [['IN', 'India'], ['AE', 'UAE'], ['IN,AE', 'India and the UAE'], ['AE,SA,QA,KW,OM,BH', 'Gulf countries'], ['US', 'United States'], ['US,CA', 'United States and Canada'], ['GB', 'United Kingdom'], ['VN', 'Vietnam'], ['', 'Everywhere']];
+const AGES = ['13-17', '18-24', '25-34', '35-44', '45-54', '55-64', '65-'];
+/** What the brand sells and to whom. Everything else in the check is measured. */
+function fitForm(ok) {
+  return toolForm('fit', 'Check the fit', [
+    field('Channel', connectedPicker(ok)),
+    h('div.two', null, field('Brand', h('input', { name: 'brand', required: true, minlength: 2, maxlength: 80, placeholder: 'e.g. Tata Sampann' })), field('What does the brand sell?', h('input', { name: 'about', required: true, minlength: 3, maxlength: 300, placeholder: 'e.g. packaged spices for home cooks' }))),
+    field('Words viewers use for it', h('input', { name: 'topics', required: true, minlength: 2, maxlength: 600, placeholder: 'recipe, cooking, masala, spices, मसाला' }), 'Separated by commas. We look for these in video titles and comments, so add words in your viewers\' languages too.'),
+    h('div.two', null, field('Where does it sell?', select('countries', SELLS, 'IN')), field('For whom?', select('gender', [['any', 'Everyone'], ['female', 'Mostly women'], ['male', 'Mostly men']], 'any'))),
+    h('div.two', null, field('Customer age, from', select('age_from', AGES.map(a => [a, a.split('-')[0]]), '18-24')), field('Up to', select('age_to', AGES.map(a => [a, a.split('-')[1] || '65 and over']), '45-54'))),
+    h('details', null, h('summary', null, 'More about the brand'), h('div.stack', null,
+      field('Is it for adults only?', select('restricted', [['', 'No'], ['alcohol', 'Yes, alcohol'], ['tobacco', 'Yes, tobacco or vaping'], ['gambling', 'Yes, betting or gambling'], ['adult', 'Yes, something else for 18+']], '')),
+      field('Its competitors', h('input', { name: 'competitors', maxlength: 300, placeholder: 'e.g. Everest, MDH' }), 'We check if one of them sponsored a video in the last 90 days.'),
+      h('div.two', null, field('Price range', h('input', { name: 'price', maxlength: 80, placeholder: 'e.g. ₹50 to ₹300' })), field('Goal of the campaign', h('input', { name: 'goal', maxlength: 200, placeholder: 'e.g. launch of a new masala' }))))),
+    h('label.tick', null, h('input', { type: 'checkbox', name: 'trouble' }), h('span', null, 'The channel has a strike, a legal dispute or bad press right now')),
+    h('p.small.soft', null, isCreator() && me.prices?.fit ? `A check counts whatever the answer is. After the free ones it costs ${rupees(me.prices.fit)}.` : 'A check counts whatever the answer is.'),
+  ], d => ({ ...d, trouble: !!d.trouble }));
+}
+/** The result of a check. Only a yes opens the pitch. */
+function fitReport(d, job) {
+  const yes = d.verdict === 'Strong fit' || d.verdict === 'Possible fit', tag = { 'Strong fit': 'good', 'Not recommended': 'bad' }[d.verdict] || 'mid';
+  const pitch = (label, white, q) => toolForm('report', label, [periods(), h('div.two', null, field('From', h('input', { name: 'start', type: 'date', required: true, value: ago(30), max: local(new Date()) })), field('To', h('input', { name: 'end', type: 'date', required: true, value: ago(3), max: local(new Date()) }))),
+    h('div.two', null, field('Contact email on the last page', h('input', { name: 'contact', type: 'email', value: me.user.email })), field('Booking link', h('input', { name: 'booking', maxlength: 200 }), 'Optional')),
+    !white && !isCreator() && h('label.tick', null, h('input', { type: 'checkbox', name: 'white' }), h('span', null, 'White label: leave out Ping\'s name and logo'))],
+    x => ({ ...x, channel_id: d.channel.id, mode: 'pitch', fit: job.id, white: white || !!x.white }), q);
+  return [
+    h('div.row', null, h('span.tag.' + tag, { style: 'font-size:1.05rem;padding:6px 18px' }, d.verdict), d.score != null && h('b', { style: 'font-size:1.4rem' }, `${d.score} of 100`)),
+    h('p.lead', null, d.why),
+    d.blocks.length > 1 && block('Also against it', bullets(d.blocks.slice(1))),
+    block('How the score is made', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Part', 'Points', 'What we measured', 'Source'].map(x => h('th', null, x)))), h('tbody', null, d.parts.map(p => h('tr', null, h('td', null, h('b', null, p.name)), h('td', { style: 'white-space:nowrap' }, p.known ? `${p.points} of ${p.max}` : 'Not available'), h('td', null, p.finding), h('td.small.soft', null, p.source)))))),
+      d.score != null && d.parts.some(p => !p.known) && h('p.small.soft', null, `The score rests on ${d.parts.filter(p => p.known).length} of 5 parts. The others could not be measured, so the rest was scaled to 100.`)),
+    d.cautions.length ? block('Keep in mind', bullets(d.cautions)) : null,
+    d.suggestions.length ? block('Kinds of brands that suit this channel better', h('ul.list', null, d.suggestions.map(s => h('li', null, h('b', null, s.category), h('div.small.soft', null, s.why))))) : null,
+    yes ? h('section.stack', { style: 'border-top:2px solid var(--navy);padding-top:24px' }, h('h2', null, `Make the pitch for ${d.brand}`), h('p', null, 'The full report for the brand: this result with its proof, what viewers wrote, two video ideas and the channel\'s numbers.'), pitch('Make the pitch', false, 'pitch'),
+      isCreator() && me.prices?.pitch_white && h('details', null, h('summary', null, 'Make it without Ping\'s name or logo'), h('div.stack', null, pitch('Make it without branding', true, 'pitch_white'))))
+      : h('p', null, 'No pitch is made for this brand, so there is nothing to pay for one.'),
+    h('div', null, h('a.btn', { href: '#pitch' }, 'Check another brand'))];
 }
 
 function channelManager(list) {
@@ -581,7 +623,7 @@ const RENDER = {
       job.id && block('Save this as an experiment', h('form.stack', { onsubmit: async e => { e.preventDefault(); try { await api('matcher/experiments', 'POST', { job: job.id, ...Object.fromEntries(new FormData(e.target)) }); toast('Saved. Add the before and after files on the Feed Matcher page.'); e.target.reset(); } catch (x) { toast(x.message); } } },
         h('div.two', null, field('What did you change?', h('input', { name: 'summary', required: true, minlength: 3, placeholder: 'New title, chapters, new thumbnail' })), field('When did it go live?', h('input', { name: 'change_date', type: 'date', required: true, value: local(new Date()) }))), h('div', null, h('button.btn', { type: 'submit' }, 'Save experiment'))))];
   },
-  pitch: d => channelReport(d),
+  pitch: (d, job) => d.kind === 'fit' ? fitReport(d, job) : channelReport(d),
   diagnosis: d => channelReport(d),
 };
 
@@ -605,12 +647,17 @@ const sub = (t, a) => a && a.length ? h('div', null, h('h3', null, t), bullets(a
 const vids = (t, a, real) => a.length ? h('div', null, h('h3', { style: 'margin-bottom:6px' }, t), h('table', null, h('tbody', null, a.map(v => h('tr', null, h('td', null, real && v.video ? h('a.vid', { href: watch(v.video), target: '_blank', rel: 'noopener' }, thumb(v.video), h('span', null, v.title)) : v.title), h('td', { style: 'text-align:right;white-space:nowrap' }, num(v.views_without_ads ?? v.views), v.ad_views >= .3 * v.views && v.views && h('div.small.soft', null, `${num(v.views)} with ads`))))))) : null;
 function channelReport(d) {
   const top = Math.max(...d.daily.map(x => x[1]), 1), k = d.takeaways, b = d.brandfit, peak = d.daily.find(x => x[1] === top);
-  const V = { 'strong fit': 'good', 'partial fit': 'mid', 'not a fit': 'bad' };
+  const V = { 'strong fit': 'good', 'partial fit': 'mid', 'possible fit': 'mid', 'not a fit': 'bad' };
   return [
     h('p.soft', null, `${day(d.start)} to ${day(d.end)}. ${num(d.channel.subscribers)} subscribers, ${num(d.channel.views)} lifetime views.`),
-    b && h('section.stack', null, h('h2', null, `Is this channel right for ${d.brand}?`), h('div', null, h('span.tag.' + (V[b.verdict.toLowerCase()] || 'mid'), { style: 'font-size:1.05rem;padding:6px 18px' }, b.verdict)), h('p.lead', null, b.headline),
+    b && h('section.stack', null, h('h2', null, `Is this channel right for ${d.brand}?`), h('div', null, h('span.tag.' + (V[b.verdict.toLowerCase()] || 'mid'), { style: 'font-size:1.05rem;padding:6px 18px' }, b.verdict), d.fit && h('b', { style: 'margin-left:12px' }, `${d.fit.score} of 100`)), h('p.lead', null, b.headline),
+      d.fit && h('p', null, d.fit.measured),
+      d.fit && h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Why', 'What was measured', 'Source'].map(x => h('th', null, x)))), h('tbody', null, d.fit.reasons.map(r => h('tr', null, h('td', null, h('b', null, r.name)), h('td', null, r.finding), h('td.small.soft', null, r.source)))))),
       h('table', null, h('thead', null, h('tr', null, h('th', null, 'What the data shows'), h('th', null, 'What it means'))), h('tbody', null, b.decoded.map(x => h('tr', null, h('td', null, h('b', null, x.metric)), h('td', null, x.means))))),
-      h('div.cols', null, block('Why it fits', bullets(b.reasons_for)), block('Watch out for', bullets(b.reasons_against)))),
+      h('div.cols', null, block('Why it fits', bullets(b.reasons_for)), block('Watch out for', bullets(b.reasons_against))),
+      b.ideas?.length ? block('Video ideas, each built on a video that already worked', h('ul.bul', null, b.ideas.map(x => h('li', null, x.text, h('div.small.soft', null, `Built on '${x.title}' (${num(x.views)} views without ads)`))))) : null,
+      b.quotes?.length ? block('What viewers wrote, word for word', h('ul.bul', null, b.quotes.map(c => h('li', null, `“${c.text}”`, h('div.small.soft', null, `On '${c.title}'`))))) : null,
+      d.fit && [block('What to know before you decide', h('p', null, d.fit.limitation)), block('Next step', h('p', null, `Contact ${d.fit.contact} to plan the campaign for ${d.brand}.`))]),
     d.summary && h('div.stack', null, d.summary.map((p, i) => h(i ? 'p' : 'p.lead', null, p))),
     k && [block('Do these first', h('ul.num', null, k.next_actions.map(a => h('li', null, a.text)))), h('div.cols', null, block('What\'s working', bullets(k.working)), block('What needs fixing', bullets(k.fixing)))],
     d.tiles.length ? h('div.figs', null, d.tiles.map(([l, v]) => fig(v, l, d.changes?.[l]))) : null,
@@ -645,8 +692,10 @@ async function adminPage() {
       h('p.small.soft', { style: 'overflow-wrap:anywhere' }, `Redirect address to add in Google Cloud: ${d.redirect}`)),
     block('Monthly runs per person', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, h('th', null, 'Tool'), h('th', null, 'Ping team'), h('th', null, 'Creators'))), h('tbody', null, Object.entries(me.tools).map(([t, n]) => h('tr', null, h('td', null, n), cell('team', t), cell('creator', t)))))), h('p.small.soft', null, 'Admins have no limit. Limits reset on the 1st, India time.')),
     block('Who can sign in', field('Access', mode), field('Invited creators', invited, 'One email per line.'), h('div', null, act('Save limits and access', async () => { const L = {}; for (const r in limits) { L[r] = {}; for (const t in limits[r]) { if (!limits[r][t].reportValidity()) return; L[r][t] = +limits[r][t].value; } } await api('admin', 'PUT', { limits: L, mode: mode.value, invited: invited.value.split('\n') }); toast('Saved.'); }, 'btn.go'))),
-    block('Who used what this month', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Person', 'Role', ...TEAM_TOOLS.map(t => t.short), 'Rank checks'].map(x => h('th', null, x)))), h('tbody', null, d.people.map(p => h('tr', null, h('td', null, p.email), h('td', null, p.role || 'no access'), [...TEAM_TOOLS.map(t => t.id), 'ranks'].map(id => h('td', null, String(p.used[id]))))))))),
-    block('Payments', d.payments.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Creator', 'Tool', 'Amount', 'Paid on', 'Run', 'Razorpay ID'].map(x => h('th', null, x)))), h('tbody', null, d.payments.map(p => h('tr', null, h('td', null, p.email), h('td', null, TEAM_TOOLS.find(t => t.id === p.tool)?.short), h('td', { style: 'white-space:nowrap' }, rupees(p.amount / 100), p.test ? ' (test)' : ''), h('td', { style: 'white-space:nowrap' }, new Date(p.paid * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })), h('td', null, p.used ? 'Used' : 'Not used yet'), h('td', null, p.payment_id)))))) : h('p.soft', null, 'No payments yet.')),
+    block('Who used what this month', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Person', 'Role', ...TEAM_TOOLS.map(t => t.short), 'Rank checks', 'Fit checks'].map(x => h('th', null, x)))), h('tbody', null, d.people.map(p => h('tr', null, h('td', null, p.email), h('td', null, p.role || 'no access'), [...TEAM_TOOLS.map(t => t.id), 'ranks', 'fit'].map(id => h('td', null, String(p.used[id]))))))))),
+    block('Payments', d.payments.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Creator', 'Tool', 'Amount', 'Paid on', 'Run', 'Razorpay ID'].map(x => h('th', null, x)))), h('tbody', null, d.payments.map(p => h('tr', null, h('td', null, p.email), h('td', null, { fit: 'Fit check', pitch_white: 'Pitch, white label', audience_channel: 'Audience, whole channel' }[p.tool] || TEAM_TOOLS.find(t => t.id === p.tool)?.short), h('td', { style: 'white-space:nowrap' }, rupees(p.amount / 100), p.test ? ' (test)' : ''), h('td', { style: 'white-space:nowrap' }, new Date(p.paid * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })), h('td', null, p.used ? 'Used' : 'Not used yet'), h('td', null, p.payment_id)))))) : h('p.soft', null, 'No payments yet.')),
+    block('What PING Pitch spends on AI', d.costs?.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Kind', 'Runs', 'Average', 'Highest', 'Total', 'AI calls per run', 'Failed runs'].map(x => h('th', null, x)))), h('tbody', null, d.costs.map(c => h('tr', null, h('td', null, { fit: 'Fit check', pitch: 'Pitch', pitch_white: 'Pitch, white label' }[c.quota] || c.quota), h('td', null, c.runs), h('td', null, `$${c.average.toFixed(3)}`), h('td', null, `$${c.highest.toFixed(3)}`), h('td', null, `$${c.total.toFixed(2)}`), h('td', null, Math.round(c.calls)), h('td', null, c.failed)))))) : h('p.soft', null, 'No runs yet.'),
+      h('p.small.soft', null, 'Claude\'s list prices in US dollars, for the last 12 months.', d.costs?.some(c => c.unpriced) && ` Gemini is not in the dollar figure: ${num(d.costs.reduce((n, c) => n + c.unpriced, 0))} tokens.`)),
     block('Ping Engine: last reports checked', d.decisions?.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['When', 'Tool', 'Decision', 'Facts compared', 'Corrected', 'Taken out', 'Tries'].map(x => h('th', null, x)))), h('tbody', null, d.decisions.map(e => h('tr', null, h('td', { style: 'white-space:nowrap' }, new Date(e.at * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })), h('td', null, TEAM_TOOLS.find(t => t.id === e.tool)?.short || e.tool), h('td', null, e.status === 'published' ? 'Published' : `Held back: ${e.why}`), h('td', null, num(e.facts)), h('td', null, e.corrected), h('td', null, e.removed), h('td', null, e.attempts)))))) : h('p.soft', null, 'No reports yet.')),
     block('Creator reports', h('p.small.soft', null, `A copy of every report a creator downloads. Only admins see this list. Copies are deleted ${d.days} days after the report was made, or when the channel is removed.`),
       d.drive ? h('p', null, 'Each copy also goes to Google Drive. ', d.folder && out(d.folder, 'Open the Drive folder')) : h('p.note', null, 'Google Drive isn\'t connected, so these copies are only on this server. The Setup check above shows what to add.'),

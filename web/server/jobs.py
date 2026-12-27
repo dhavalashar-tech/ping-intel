@@ -8,7 +8,7 @@ from typing import Callable
 
 from . import settings as S  # noqa: F401  (puts the tools on the path)
 from . import store
-from tools.engine import manager
+from tools.engine import manager, meter
 
 log = logging.getLogger("ping_intel")
 pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="job")
@@ -49,14 +49,22 @@ def submit(user: dict, tool: str, title: str, limit: int | None, fn: Callable, q
     jid = store.start_job(user["email"], tool, title, limit, quota)
 
     def run():
+        spent, status = meter.start(), "failed"
         try:
             result, pdf, name = manager.publish(tool, fn, lambda text, frac: store.job_step(jid, text, frac),
                                                 lambda d: store.add_decision(jid, d))
             if result.get("title"):
                 store.job_title(jid, result["title"])
             store.job_done(jid, result, pdf, name)
+            status = "done"
         except Exception as e:
             log.exception("job %s (%s) failed", jid, tool)
             store.job_failed(jid, explain(e))
+        finally:
+            if tool == "pitch":                                # the other tools' own AI calls don't report here yet
+                try:
+                    store.add_cost(jid, quota or tool, status, meter.total(spent))
+                except Exception:
+                    log.exception("The cost of job %s could not be saved", jid)
     pool.submit(run)
     return jid
