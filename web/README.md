@@ -93,6 +93,10 @@ In the Google Cloud OAuth client add two redirect addresses: `https://YOUR-APP.s
 
 Known gaps: words are matched as written, so topics in another language must be typed in; the paid promotion label only exists where the creator set it; strikes and disputes are what the person says; views by country, age and gender include people reached by ads.
 
+## Brand suggestions
+
+`web/static/brands.js` holds the brands that the fit check suggests, one line each: name, what it sells, word lists, 18+ kind, other names. Add a brand by adding a line. When it knows fewer than three matches, `web/server/brands.py` asks Wikidata (free, no key; the server needs to reach www.wikidata.org). Typing any other brand by hand always works.
+
 ## The check before a report is released
 
 `tools/pitch/verify.py` (rules) and `web/server/engines/check.py` (the other tools) compare the AI's text with the data it came from, have wrong lines corrected, check again and take out what still fails. It costs one to three extra Claude calls per report. `INFO` logs under `ping_intel` say why a line was removed: if the same reason keeps coming back, turn it into a rule there and add a test. Known gaps: a percentage that is real but belongs to another video, "about how many comments" counts (the AI's estimate), and whether advice is good advice.

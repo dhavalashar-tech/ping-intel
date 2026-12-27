@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from . import auth, settings as S, store
 from .auth import admin_user, current_user, staff
 from .engines import audience, channels, matcher, reupload
-from . import drive, pay
+from . import brands, drive, pay
 from .jobs import ToolError, submit
 from tools.pitch import db as pitch_db, fit
 
@@ -353,6 +353,21 @@ class FitIn(BaseModel):
     price: str = Field("", max_length=80)
     goal: str = Field("", max_length=200)
     trouble: bool = False
+
+
+_asked: dict[str, deque] = defaultdict(deque)
+
+
+@app.get("/api/brands")
+def brand_search(q: str = "", u=Depends(current_user)):
+    """For a brand that isn't in the page's own list. Suggestions only: the person can always type everything."""
+    q, now, mine = q.strip()[:60], time.time(), _asked[u["email"]]
+    while mine and mine[0] < now - 60:
+        mine.popleft()
+    if len(q) < 3 or len(mine) >= 30:
+        return {"brands": []}
+    mine.append(now)
+    return {"brands": brands.look_up(q)}
 
 
 @app.post("/api/fit")

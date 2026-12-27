@@ -15,7 +15,7 @@ html = html.replace('<link rel="stylesheet" href="{{ROOT}}/app.css">', f"<style>
 html = html.replace("{{ROOT}}/ping-logo.png", uri(ST / "ping-logo.png", "image/png")).replace("{{ROOT}}", "").replace("{{NOTICE}}", "")
 html = html.replace("<title>PING Intel</title>", '<title>PING Intel</title>\n<meta name="claude:search" content="Preview of PING Intel, Ping Network\'s website suite of five YouTube tools: Pitch, Channel Diagnosis, Audience Voice Notes, Suggested Feed Matcher and Reupload Finder. People open a sample report for each tool. All report data is invented. Blue, navy and coral design.">')
 js = "window.PREVIEW=" + json.dumps(data, ensure_ascii=False).replace("</", "<\\/") + ";\n"
-html = html.replace('<script src="{{ROOT}}/app.js"></script>', "").replace('<script src="/app.js"></script>', "<script>" + js + "</script>\n<script>" + (ST / "app.js").read_text() + "</script>")
+html = html.replace('<script src="/brands.js"></script>', "<script>" + (ST / "brands.js").read_text(encoding="utf-8") + "</script>").replace('<script src="{{ROOT}}/app.js"></script>', "").replace('<script src="/app.js"></script>', "<script>" + js + "</script>\n<script>" + (ST / "app.js").read_text() + "</script>")
 (W / "preview").mkdir(exist_ok=True)
 (W / "preview" / "index.html").write_text(html, encoding="utf-8")
 print(len(html) // 1024, "KB")

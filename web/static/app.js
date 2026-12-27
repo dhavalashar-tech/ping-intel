@@ -378,11 +378,61 @@ function reportForm(mode, { channels, ready }) {
 
 const SELLS = [['IN', 'India'], ['AE', 'UAE'], ['IN,AE', 'India and the UAE'], ['AE,SA,QA,KW,OM,BH', 'Gulf countries'], ['US', 'United States'], ['US,CA', 'United States and Canada'], ['GB', 'United Kingdom'], ['VN', 'Vietnam'], ['', 'Everywhere']];
 const AGES = ['13-17', '18-24', '25-34', '35-44', '45-54', '55-64', '65-'];
+/** The brand box with suggestions. Picking one fills in what it sells and the search words; everything stays editable. */
+function brandPicker() {
+  let shown = [], on = -1, asked = 0, timer, filled = null;
+  const box = h('ul.options', { role: 'listbox', id: 'brand-options', 'aria-label': 'Brands', hidden: true });
+  const input = h('input', { name: 'brand', id: 'brand', required: true, minlength: 2, maxlength: 80, placeholder: 'Start typing, e.g. Tata', autocomplete: 'off', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'brand-options', 'aria-autocomplete': 'list', oninput: typed, onkeydown: key, onblur: close, onfocus: () => { if (input.value && filled?.name !== input.value) typed(); } });
+  function close() { box.hidden = true; on = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+  function mark(i) {
+    on = i; [...box.querySelectorAll('[role=option]')].forEach((o, n) => { o.setAttribute('aria-selected', String(n === i)); if (n === i) o.scrollIntoView({ block: 'nearest' }); });
+    if (i < 0) input.removeAttribute('aria-activedescendant'); else input.setAttribute('aria-activedescendant', 'brand-' + i);
+  }
+  function show(list) {
+    shown = list; on = -1; input.removeAttribute('aria-activedescendant');
+    if (!list.length) return close();
+    // mousedown keeps the cursor in the box, so the list doesn't close before the click counts
+    box.replaceChildren(...list.map((b, i) => h('li', { role: 'option', id: 'brand-' + i, 'aria-selected': 'false', onmousedown: e => e.preventDefault(), onclick: () => pick(b) }, h('b', null, b.name), h('span', null, b.sells))));
+    box.hidden = false; box.scrollTop = 0; input.setAttribute('aria-expanded', 'true');
+  }
+  /** Takes back what an earlier pick filled in, unless the person changed it. */
+  function undo() {
+    if (!filled) return;
+    for (const [k, v] of Object.entries(filled.put)) { const x = input.form.elements[k]; if (x.value === v) x.value = ''; }
+    filled = null;
+  }
+  function pick(b) {
+    undo();
+    const put = { about: b.sells, ...(b.lists ? { topics: BRANDS.topics(b.lists) } : {}), ...(b.adults ? { restricted: b.adults } : {}) };
+    filled = { name: b.name, put: {} }; input.value = b.name;
+    for (const [k, v] of Object.entries(put)) { const x = input.form.elements[k]; if (!x.value) { x.value = v; filled.put[k] = v; } }
+    if (b.adults) input.form.elements.restricted.closest('details').open = true;
+    asked++; clearTimeout(timer); close();
+  }
+  function typed() {
+    if (filled && input.value !== filled.name) undo();
+    const q = input.value.trim(), mine = ++asked, own = BRANDS.find(q);
+    show(own); clearTimeout(timer);
+    if (own.length < 3 && q.length > 2 && !PREVIEW) timer = setTimeout(async () => {
+      const more = await api('brands?q=' + encodeURIComponent(q)).catch(() => null);
+      if (!more || mine !== asked || document.activeElement !== input) return;
+      const have = own.map(b => b.name.toLowerCase());
+      const keep = on; show([...own, ...more.brands.filter(b => !have.includes(b.name.toLowerCase()))]); if (keep >= 0) mark(keep);
+    }, 450);
+  }
+  function key(e) {
+    if (box.hidden) { if (e.key === 'ArrowDown') { e.preventDefault(); typed(); } return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = shown.length; mark(e.key === 'ArrowDown' ? (on + 1) % n : (on <= 0 ? n : on) - 1); }
+    else if (e.key === 'Enter' && on >= 0) { e.preventDefault(); pick(shown[on]); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+  }
+  return h('div.combo', null, h('label', { for: 'brand' }, 'Brand'), input, box, h('small', null, 'Pick a suggestion, or type any brand and fill in the rest yourself.'));
+}
 /** What the brand sells and to whom. Everything else in the check is measured. */
 function fitForm(ok) {
   return toolForm('fit', 'Check the fit', [
     field('Channel', connectedPicker(ok)),
-    h('div.two', null, field('Brand', h('input', { name: 'brand', required: true, minlength: 2, maxlength: 80, placeholder: 'e.g. Tata Sampann' })), field('What does the brand sell?', h('input', { name: 'about', required: true, minlength: 3, maxlength: 300, placeholder: 'e.g. packaged spices for home cooks' }))),
+    h('div.two', null, brandPicker(), field('What does the brand sell?', h('input', { name: 'about', required: true, minlength: 3, maxlength: 300, placeholder: 'e.g. packaged spices for home cooks' }), 'Filled in when you pick a brand. Check it, and change it if this campaign is for one product.')),
     field('Words viewers use for it', h('input', { name: 'topics', required: true, minlength: 2, maxlength: 600, placeholder: 'recipe, cooking, masala, spices, मसाला' }), 'Separated by commas. We look for these in video titles and comments, so add words in your viewers\' languages too.'),
     h('div.two', null, field('Where does it sell?', select('countries', SELLS, 'IN')), field('For whom?', select('gender', [['any', 'Everyone'], ['female', 'Mostly women'], ['male', 'Mostly men']], 'any'))),
     h('div.two', null, field('Customer age, from', select('age_from', AGES.map(a => [a, a.split('-')[0]]), '18-24')), field('Up to', select('age_to', AGES.map(a => [a, a.split('-')[1] || '65 and over']), '45-54'))),

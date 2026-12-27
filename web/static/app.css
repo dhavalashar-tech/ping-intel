@@ -178,3 +178,9 @@ th{border-bottom:1px solid #9dbbe0;color:var(--soft);font-weight:600}td,th{paddi
 
 @media(max-width:900px){.next{padding-top:168px;min-height:0}.next .rings{width:230px;height:230px;right:-44px;top:-52px}.welcome .next{min-height:0}}
 .stack>.cols{margin-top:20px}.start .stack>p:first-child{max-width:27em}.start .rings{right:-104px;top:-104px}
+
+/* brand suggestions */
+.combo{position:relative;display:flex;flex-direction:column;gap:8px;align-self:start}.combo small{font-weight:400;color:var(--soft);font-size:.88rem}
+.options{position:absolute;z-index:20;top:92px;left:0;width:max(100%,min(440px,calc(100vw - 80px)));max-height:340px;overflow:auto;background:#fff;border:2px solid var(--blue);border-radius:16px;box-shadow:0 14px 34px rgba(4,18,71,.18);padding:6px}
+.options[hidden]{display:none}.options li{display:grid;gap:2px;padding:10px 12px;border-radius:11px;cursor:pointer}.options b{color:var(--navy)}.options span{font-size:.92rem;color:var(--soft)}
+.options li:hover,.options li[aria-selected=true]{background:var(--wash)}
