@@ -19,7 +19,9 @@ from . import auth, settings as S, store
 from .auth import admin_user, current_user, staff
 from .engines import audience, channels, matcher, reupload
 from . import brands, drive, pay
+from .engines import samples
 from .jobs import ToolError, submit
+from tools.engine import design
 from tools.pitch import db as pitch_db, fit
 
 REGION = Literal["IN", "AE", "US", "GB"]
@@ -652,7 +654,67 @@ def admin(u=Depends(admin_user)):
     return {"keys": S.key_status(), "limits": store.limits(), "access": store.access(), "people": [
         {**p, "role": auth.role_of(p["email"], p["hd"])} for p in store.usage_table()],
         "payments": store.list_payments(), "costs": store.list_costs(), "brands": store.brand_requests(), "cases": store.list_cases(), "decisions": store.list_decisions(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
-        "days": S.RETENTION_DAYS, "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
+        "design": design_view(), "days": S.RETENTION_DAYS, "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
+
+
+def design_view() -> dict:
+    """The design switch for the Admin page. The logo itself stays on the server."""
+    d = store.design()
+    mine = d["own"] or {}
+    show = lambda t: {**t, **{k: design.hexa(t[k]) for k in ("cover", "main", "accent")}}  # noqa: E731
+    return {"on": d["on"], "template": d["template"], "ready": {k: show(t) for k, t in design.READY.items()}, "own": show({**design.FALLBACK, **{k: v for k, v in mine.items() if k != "logo"}}),
+            "has_own": bool(mine), "has_logo": bool(mine.get("logo")), "headings": design.HEADINGS, "covers": design.COVERS, "log": store.get_setting("design_log", None)}
+
+
+class OwnDesign(BaseModel):
+    name: str = Field("", max_length=80)
+    cover: str = Field(max_length=7)
+    main: str = Field(max_length=7)
+    accent: str = Field(max_length=7)
+    heading: str = Field(max_length=10)
+    cover_style: str = Field(max_length=10)
+    square: bool = False
+    logo: str | None = Field(None, max_length=900_000)          # a new picture; None keeps the one there is, "" takes it away
+
+
+class DesignIn(BaseModel):
+    on: bool
+    template: str = Field(max_length=20)
+    own: OwnDesign | None = None
+
+
+@app.put("/api/admin/design")
+def design_save(b: DesignIn, u=Depends(admin_user)):
+    """Turns the design step on or off. Before it goes on, three sample reports are drawn in the template and compared with the standard ones."""
+    d = store.design()
+    if b.template not in design.READY and b.template != design.OWN:
+        raise ToolError("Choose a template from the list.")
+    mine = d["own"]
+    if b.own:
+        try:
+            made = design.own(b.own.model_dump())
+            pic = (mine or {}).get("logo") if b.own.logo is None else design.logo_png(b.own.logo) if b.own.logo else None
+        except design.Unusable as e:
+            raise ToolError(str(e)) from None
+        mine = {**made, **({"logo": pic} if pic else {})}
+    if b.template == design.OWN and not mine:
+        raise ToolError("Fill in your template first.")
+    new = {"on": b.on, "template": b.template, "own": mine}
+    if b.on:
+        for kind in samples.KINDS:
+            if why := samples.problem(kind, new):
+                store.set_setting("design", {**new, "on": False})
+                raise ToolError(f"The template is saved but stays off: in the {kind} sample, {why}.")
+    store.set_setting("design", new)
+    return design_view()
+
+
+@app.get("/api/admin/design/sample/{kind}.pdf")
+def design_sample(kind: str, u=Depends(admin_user)):
+    """A sample report with made-up numbers in the saved template, also while the switch is off."""
+    if kind not in samples.KINDS:
+        raise HTTPException(404, "There is no such sample.")
+    return download(samples.pdf(kind, store.design()), f"Design-sample-{kind}.pdf", "application/pdf")
 
 
 @app.post("/api/admin/test-keys")

@@ -7,7 +7,7 @@ from .channel import channel_stats, gender_label
 from .channel_analyze import ChannelProfile
 from .channel_report import DEVICE, SUBS, WHY_LATEST, country, fmt_duration, leaderboard, video_title
 from .pdf_report import (COVER, DEEP, ACCENT, ACCENT_SOFT, INK, KAACHING_URL, LINE, MUTED, NEG, NEU, POS, SENT_COLOR,
-                         WEBSITE_URL, _display_url, _PDF, _quotes, _short, _stat, clean)
+                         WEBSITE_URL, _display_url, _PDF, _quotes, _short, _stat, clean, design)
 from .youtube import Comment, comment_link
 
 
@@ -42,6 +42,7 @@ def _cover(pdf: _PDF, channel: dict, n_videos: int, n_comments: int):
     bottom = pdf.get_y() + 9
     pdf.set_fill_color(255, 255, 255)
     pdf.rect(0, bottom, pdf.w, 200 - bottom + 1, style="F")
+    design.on_cover(pdf, bottom)
     pdf.set_y(bottom + 9)
 
 

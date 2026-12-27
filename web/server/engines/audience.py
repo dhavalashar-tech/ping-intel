@@ -6,7 +6,7 @@ import re
 import requests
 from yt_feedback import analyze, channel_pdf, counted_pdf, pdf_report, pipeline, youtube
 
-from tools.engine import comments as engine, habits, manager
+from tools.engine import comments as engine, design, habits, manager
 
 from ..jobs import ToolError
 from . import check
@@ -61,6 +61,7 @@ def video(url: str, max_comments: int, language: str):
         done, note = check.safely(lambda: check.video_notes(rep.model_dump(), v, lookup))
         rep = analyze.FeedbackReport.model_validate(done)
         say("Making the PDF", .92)
+        design.offer(lambda: pdf_report.render_pdf(v, rep, lookup, usage))
         pdf = pdf_report.render_pdf(v, rep, lookup, usage)
         return {**video_payload(v, rep, lookup, len(comments)), "method": "estimate", "checked": note,
                 "coverage": {"total": v.get("comment_count") or 0, "asked": max_comments, "read": len(comments)}}, pdf, f"Audience-Voice-{slug(v['title'])}.pdf"
@@ -83,6 +84,7 @@ def _counted(v: dict, comments: list, asked: int, language: str, complete: dict 
     n = r["read"] + sum(r["left_out"].values())              # everything that was looked at; only failures are missing
     rep = analyze.CountedReport.model_validate({**rep, "counted": r["read"], "notes": more["say"] + [more["note"]]})
     say("Making the PDF", .92)
+    design.offer(lambda: counted_pdf.render(v, rep, lookup))
     pdf = counted_pdf.render(v, rep, lookup)
     return {**video_payload(v, rep, lookup, n), "method": "count", "manifest": more["manifest"], "checked": more["note"],
             "coverage": {"total": v.get("comment_count") or 0, "asked": asked, "read": n}, "receipt": r, "audit": more["audit"], "usage": more["usage"], "told": more["say"]}, pdf, f"Audience-Voice-{slug(v['title'])}.pdf"
@@ -159,7 +161,9 @@ def channel(creds, language: str):
         done, note = check.safely(lambda: check.channel_notes(res["profile"], res["channel"], res["videos"], res["analytics"], lookup))
         profile, line = ChannelProfile.model_validate(done), counting(lookup, tally, res.get("skipped") or [])
         say("Making the PDF", .92)
-        pdf = channel_pdf.render_channel_pdf(res["channel"], res["videos"], profile, lookup, res["analytics"], res["usage"], line, voice)
+        draw = lambda: channel_pdf.render_channel_pdf(res["channel"], res["videos"], profile, lookup, res["analytics"], res["usage"], line, voice)  # noqa: E731
+        design.offer(draw)
+        pdf = draw()
         out = channel_payload(res["channel"], res["videos"], profile, lookup, res["cost"]["comments"], voice)
         if record:
             out["manifest"] = record

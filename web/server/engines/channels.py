@@ -11,6 +11,7 @@ import threading
 import pandas as pd
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
+from tools.engine import design
 from tools.pitch import organic, advise, db, fit, reach, recent, report, usp, verify, voice
 from tools.pitch import google_oauth as go
 from tools.pitch import youtube_data as yd
@@ -452,6 +453,7 @@ def make(row: dict, mode: str, start: dt.date, end: dt.date, opts: dict):
             if mode == "diagnosis" and not data.get("diag"):        # page 1 never comes out without its summary
                 data["diag"], data["plain"] = report.plain_summary(data), True          # written by code
             say("Making the PDF", .93)
+            design.offer(lambda: build(data, start, end, mode, voices, opts))
             pdf = build(data, start, end, mode, voices, opts)
             say("Checking the finished report once more", .97)
             again = yd.run_report(c, start.isoformat(), end.isoformat(), "views,estimatedMinutesWatched")

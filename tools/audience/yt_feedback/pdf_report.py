@@ -10,6 +10,13 @@ from pathlib import Path
 
 from fpdf import FPDF
 
+try:
+    from tools.engine import design
+except ImportError:                                          # run on its own, from its own folder
+    import sys
+    sys.path.append(str(Path(__file__).resolve().parents[3]))
+    from tools.engine import design
+
 from .analyze import FeedbackReport, Item
 from .youtube import Comment
 
@@ -91,7 +98,7 @@ def _short(text: str, n: int) -> str:
     return t if len(t) <= n else t[: n - 1].rstrip() + "…"
 
 
-class _PDF(FPDF):
+class _PDF(design.Look, FPDF):
     def __init__(self, video_title: str):
         super().__init__(format="A4", unit="mm")
         self.video_title = video_title
@@ -141,17 +148,17 @@ class _PDF(FPDF):
         return super().output(*args, **kwargs)
 
     def logo_width(self, h: float) -> float:
-        if LOGO.is_file():
+        if src := design.logo(LOGO):
             from PIL import Image
-            with Image.open(LOGO) as im:
+            with Image.open(src) as im:
                 return h * im.width / im.height
         self.set_font("body", "B", h * 2.4)
         return self.get_string_width("PING")
 
     def logo(self, x: float, y: float, h: float, dark: bool = False) -> float:
         """Draw the Ping logo (or a text placeholder) with its top-left at x, y. Returns its width."""
-        if LOGO.is_file():
-            info = self.image(str(LOGO), x, y, h=h, link=WEBSITE_URL)
+        if src := design.logo(LOGO):
+            info = self.image(src, x, y, h=h, link=WEBSITE_URL)
             return float(info.rendered_width)
         self.set_font("body", "B", h * 2.4)
         self.set_text_color(*((255, 255, 255) if dark else ACCENT))
@@ -200,13 +207,16 @@ class _PDF(FPDF):
         if self.get_y() > self.h - 50:
             self.add_page()
         self.ln(4)
+        y = self.get_y()
+        design.behind_heading(self, 8)
         self.set_font("body", "B", 13)
         self.set_text_color(*INK)
         self.cell(0, 8, text, new_x="LMARGIN", new_y="NEXT", align="L")
-        self.set_draw_color(*CORAL)
-        self.set_line_width(0.6)
-        self.line(self.l_margin, self.get_y(), self.l_margin + 14, self.get_y())
-        self.set_line_width(0.2)
+        if not design.beside_heading(self, y, 8):
+            self.set_draw_color(*CORAL)
+            self.set_line_width(0.6)
+            self.line(self.l_margin, self.get_y(), self.l_margin + 14, self.get_y())
+            self.set_line_width(0.2)
         self.ln(3)
 
     def para(self, text: str, size: float = 10, color=INK, bold=False, h: float = 5.2):
@@ -336,6 +346,7 @@ def _cover(pdf: _PDF, video: dict, title: str):
     band_bottom = pdf.get_y() + 9
     pdf.set_fill_color(255, 255, 255)
     pdf.rect(0, band_bottom, pdf.w, 200 - band_bottom + 1, style="F")
+    design.on_cover(pdf, band_bottom)
     pdf.set_y(band_bottom + 9)
 
 

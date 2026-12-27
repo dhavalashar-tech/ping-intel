@@ -14,6 +14,7 @@ import matplotlib.ticker  # noqa: E402
 import pandas as pd  # noqa: E402
 from fpdf import FPDF  # noqa: E402
 
+from tools.engine import design
 from tools.pitch import organic
 
 try:
@@ -127,7 +128,7 @@ def _today():
     return dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
 
 
-class Report(FPDF):
+class Report(design.Look, FPDF):
     footer_text = ""
 
     def _render_styled_text_line(self, *a, **k):
@@ -166,12 +167,15 @@ def _section(pdf, title):
     if pdf.get_y() > 250:
         pdf.add_page()
     pdf.ln(4)
+    y = pdf.get_y()
+    design.behind_heading(pdf, 7)
     pdf.set_font("Noto", "B", 12)
     pdf.set_text_color(*NAVY)
     pdf.cell(0, 7, title, new_x="LMARGIN", new_y="NEXT")
-    pdf.set_draw_color(*ACCENT)
-    pdf.set_line_width(0.6)
-    pdf.line(pdf.l_margin, pdf.get_y(), pdf.l_margin + 18, pdf.get_y())
+    if not design.beside_heading(pdf, y, 7):
+        pdf.set_draw_color(*ACCENT)
+        pdf.set_line_width(0.6)
+        pdf.line(pdf.l_margin, pdf.get_y(), pdf.l_margin + 18, pdf.get_y())
     pdf.ln(3)
 
 
@@ -270,9 +274,9 @@ def _chart(daily, column, title, color, money=False):
     fig, ax = plt.subplots(figsize=(8, 2.6), dpi=160)
     x = pd.to_datetime(daily["day"])
     y = daily[column]
-    ax.plot(x, y, color=[c / 255 for c in color], linewidth=1.8)
-    ax.fill_between(x, y, color=[c / 255 for c in color], alpha=0.12)
-    ax.set_title(title, loc="left", fontsize=10, color="#112A8C", fontweight="bold")
+    ax.plot(x, y, color=[c / 255 for c in design.rgb(color)], linewidth=1.8)
+    ax.fill_between(x, y, color=[c / 255 for c in design.rgb(color)], alpha=0.12)
+    ax.set_title(title, loc="left", fontsize=10, color=design.rgb("#112A8C"), fontweight="bold")
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
     ax.spines["left"].set_color("#cccccc")
@@ -660,13 +664,13 @@ def _annotated_daily_chart(daily, uploads, color, ad_heavy=False, paid=None):
     y = daily["views"].astype(float).reset_index(drop=True)
     xd = x.reset_index(drop=True)
     fig, ax = plt.subplots(figsize=(8, 2.9), dpi=160)
-    rgb = [c / 255 for c in color]
+    rgb = [c / 255 for c in design.rgb(color)]
     ax.plot(xd, y, color=rgb, linewidth=1.8)
     ax.fill_between(xd, y, color=rgb, alpha=0.12)
     # upload markers
     up_idx = [i for i, d in enumerate(xd) if uploads.get(d.strftime("%Y-%m-%d"))]
     if up_idx:
-        ax.scatter([xd[i] for i in up_idx], [y[i] for i in up_idx], s=16, color="#C43A1D",
+        ax.scatter([xd[i] for i in up_idx], [y[i] for i in up_idx], s=16, color=design.rgb("#C43A1D"),
                    zorder=5, label="Upload day")
         ax.legend(loc="upper right", fontsize=7, frameon=False)
     peaks, dips = _peaks_dips(y)
@@ -674,7 +678,7 @@ def _annotated_daily_chart(daily, uploads, color, ad_heavy=False, paid=None):
     for i in peaks:
         ax.annotate(f"{xd[i]:%d %b} · {_cause(xd[i], uploads, ad_heavy, paid)}", (xd[i], y[i]),
                     xytext=(0, 9), textcoords="offset points", ha="center", fontsize=6.5,
-                    color="#C43A1D", fontweight="bold")
+                    color=design.rgb("#C43A1D"), fontweight="bold")
     for n, i in enumerate(dips):
         ax.annotate(f"{xd[i]:%d %b} dip · {_cause(xd[i], uploads, ad_heavy, paid, dip=True)}", (xd[i], y[i]),
                     xytext=(0, -12 - 9 * n), textcoords="offset points", ha="center", fontsize=6.5, color="#555555")
@@ -720,15 +724,15 @@ def _yearly_chart(y):
     ads = not own.equals(hrs)
     top3 = set(own.nlargest(3).index)
     peak_c = ACCENT
-    colors = [[c / 255 for c in (peak_c if i in top3 else NAVY)] for i in y.index]
+    colors = [[c / 255 for c in design.rgb(peak_c if i in top3 else NAVY)] for i in y.index]
     fig, ax = plt.subplots(figsize=(8, 2.8), dpi=160)
     if ads:
-        ax.bar(x.dt.strftime("%b %y"), hrs, color="#C9D6EE", width=0.7, label="From ads")
+        ax.bar(x.dt.strftime("%b %y"), hrs, color=design.rgb("#C9D6EE"), width=0.7, label="From ads")
     ax.bar(x.dt.strftime("%b %y"), own, color=colors, width=0.7)
     if ads:
         ax.legend(fontsize=7.5, frameon=False, loc="upper right")
     ax.set_title("Monthly watch time (hours) — peak months" + (" without ads" if ads else "") + " highlighted", loc="left", fontsize=10,
-                 color="#112A8C", fontweight="bold")
+                 color=design.rgb("#112A8C"), fontweight="bold")
     for sp in ("top", "right"):
         ax.spines[sp].set_visible(False)
     ax.spines["left"].set_color("#cccccc")
@@ -1216,6 +1220,7 @@ def _num_section(pdf, num, title, sub=""):
         pdf.add_page()
     pdf.ln(4)
     y = pdf.get_y()
+    design.behind_heading(pdf, 8)
     pdf.set_font("Noto", "B", 10)
     pdf.set_text_color(*RED)
     pdf.cell(9, 8, f"{num:02d}")
@@ -1228,9 +1233,10 @@ def _num_section(pdf, num, title, sub=""):
         pdf.set_font("Noto", size=8.5)
         pdf.set_text_color(*GREY)
         pdf.multi_cell(0, 4.4, sub, new_x="LMARGIN", new_y="NEXT")
-    pdf.set_draw_color(*RED)
-    pdf.set_line_width(0.6)
-    pdf.line(pdf.l_margin, pdf.get_y() + 1, pdf.l_margin + 18, pdf.get_y() + 1)
+    if not design.beside_heading(pdf, y, 8):
+        pdf.set_draw_color(*RED)
+        pdf.set_line_width(0.6)
+        pdf.line(pdf.l_margin, pdf.get_y() + 1, pdf.l_margin + 18, pdf.get_y() + 1)
     pdf.ln(4)
 
 
@@ -2098,10 +2104,11 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
     pdf.rect(0, 0, pdf.w, 44, style="F")
     pdf.set_fill_color(*ACCENT)
     pdf.rect(0, 44, pdf.w, 1.4, style="F")
-    if LOGO.is_file() and not white:
+    design.on_cover(pdf, 44)
+    if (mark := design.logo(LOGO)) and not white:
         pdf.set_fill_color(255, 255, 255)
         pdf.rect(pdf.w - 15 - 32, 11, 32, 16, style="F", round_corners=True, corner_radius=2.5)
-        pdf.image(str(LOGO), x=pdf.w - 15 - 32 + 4, y=13, w=24, h=12, keep_aspect_ratio=True)
+        pdf.image(mark, x=pdf.w - 15 - 32 + 4, y=13, w=24, h=12, keep_aspect_ratio=True)
     pdf.set_xy(15, 10)
     pdf.set_font("Noto", "B", 9)
     pdf.set_text_color(*DEEP)

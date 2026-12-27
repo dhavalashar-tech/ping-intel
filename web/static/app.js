@@ -768,6 +768,32 @@ function channelReport(d) {
 }
 
 /* ---------- admin ---------- */
+/** The design switch: the same checked reports in another template. */
+function designBlock(d) {
+  const pick = (o, v, label) => h('select', { 'aria-label': label }, Object.entries(o).map(([k, t]) => h('option', { value: k, selected: k === v }, t)));
+  const on = h('input', { type: 'checkbox', checked: d.on }), which = pick({ ...Object.fromEntries(Object.entries(d.ready).map(([k, t]) => [k, t.name])), own: d.has_own ? `${d.own.name} (yours)` : 'Your own template' }, d.template, 'Template');
+  const o = d.own, name = h('input', { value: d.has_own ? o.name : '', maxlength: 40, placeholder: 'Board template' }), col = v => h('input', { type: 'color', value: v.toLowerCase(), style: 'padding:4px;min-height:48px' });
+  const cover = col(o.cover), main_ = col(o.main), accent = col(o.accent), heading = pick(d.headings, o.heading, 'Headings'), style = pick(d.covers, o.cover_style, 'Cover'), square = h('input', { type: 'checkbox', checked: o.square });
+  const logo = h('input', { type: 'file', accept: 'image/png,image/jpeg' }), drop = h('input', { type: 'checkbox' });
+  const dots = h('div.row', { 'aria-hidden': 'true' }), mine = h('div.stack', null, field('Name', name), h('div.cols', null, field('Cover colour', cover), field('Main colour', main_, 'Titles, numbers and bars'), field('Highlight colour', accent)),
+    h('div.cols', null, field('Headings', heading), field('Cover', style)), h('label.tick', null, square, h('span', null, 'Square corners')), field('Logo', logo, d.has_logo ? 'You have uploaded one. Choose a file only to change it.' : 'PNG or JPG under 600 KB. Without one, the Ping logo stays.'), d.has_logo && h('label.tick', null, drop, h('span', null, 'Take my logo away and use the Ping logo')));
+  const paint = () => { const own = which.value === 'own', t = own ? { cover: cover.value, main: main_.value, accent: accent.value } : d.ready[which.value]; mine.hidden = !own; dots.replaceChildren(...['cover', 'main', 'accent'].map(k => h('i', { style: `display:block;width:34px;height:34px;border-radius:50%;background:${t[k]}` }))); };
+  for (const x of [which, cover, main_, accent]) x.addEventListener('input', paint);
+  paint();
+  const read = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('That file could not be read.')); r.readAsDataURL(f); });
+  const save = async () => {
+    const f = logo.files[0]; if (f && f.size > 600000) throw new Error('The logo is too big. Use a PNG or JPG under 600 KB.');
+    const own = which.value === 'own' ? { name: name.value, cover: cover.value, main: main_.value, accent: accent.value, heading: heading.value, cover_style: style.value, square: square.checked, logo: f ? await read(f) : drop.checked ? '' : null } : null;
+    const now = await api('admin/design', 'PUT', { on: on.checked, template: which.value, own }); toast(now.on ? 'Saved. New reports now use this template.' : 'Saved. New reports use the standard design.'); box.replaceWith(designBlock(now));
+  };
+  const l = d.log, box = block('Report design', h('p', null, h('span.tag.' + (d.on ? 'good' : 'mid'), null, d.on ? 'On' : 'Off'), d.on ? ' New reports come out in the template below.' : ' New reports come out in the standard design.'),
+    h('p.small.soft', null, 'The Engine checks every report first. The template only changes how it looks. If one word or number would differ, the standard PDF goes out instead.'),
+    h('label.tick', null, on, h('span', null, 'Use a design template for new reports')), field('Template', which), dots, mine, h('div', null, act('Save the design', save, 'btn.go')),
+    h('p', null, 'Samples in the saved template: ', [['audience', 'Audience guide'], ['diagnosis', 'Diagnosis'], ['pitch', 'Pitch']].flatMap(([k, t], i) => [i ? ', ' : '', h('a', { href: `${ROOT}/api/admin/design/sample/${k}.pdf` }, t)])),
+    l && h('p.small.soft', null, `Template used for ${num(l.used)} ${l.used === 1 ? 'report' : 'reports'}. Standard PDF kept for ${num(l.kept)}.`, l.last && ` Last time because ${l.last.why}.`),
+    STAGE && h('p.small.soft', null, 'This version forgets the switch and your template when Streamlit restarts, and goes back to the standard design.'));
+  return box;
+}
 async function adminPage() {
   const mine = ++poll, d = await api('admin');
   if (mine !== poll) return;
@@ -781,6 +807,7 @@ async function adminPage() {
       old.length ? h('details', null, h('summary', null, `Answered (${old.length})`), h('ul.list', null, old.map(r => brandRow(r, adminPage)))) : null,
       added.length ? h('details', null, h('summary', null, 'Copy the added brands'), h('div.stack', null, h('textarea', { readonly: true, 'aria-label': 'Added brands' }, lines), h('div', null, copyBtn('Copy', lines)))) : null,
       STAGE && h('p.small.soft', null, 'This version forgets requests and added brands when Streamlit restarts. Copy the added ones before a reboot, so they can go into the permanent list.')),
+    designBlock(d.design),
     block('Setup check', h('table', null, h('tbody', null, d.keys.map(k => h('tr', null, h('td', null, h('b', null, k.name), h('div.small.soft', null, k.for)), state[k.id] = h('td', null, h('span.tag.' + (k.ok ? 'good' : k.needed ? 'bad' : 'mid'), null, k.ok ? 'Set' : k.needed ? 'Missing' : 'Optional, not set'), !k.ok && h('div.small.soft', { style: 'overflow-wrap:anywhere' }, k.vars)))))),
       h('div', null, act('Test the keys', async () => { const r = await api('admin/test-keys', 'POST'); for (const [k, v] of Object.entries(r)) state[k].replaceChildren(h('span.tag.' + (v === 'Working' ? 'good' : 'bad'), null, v)); if (!Object.keys(r).length) toast('No keys to test yet.'); }), ' ',
         act('Test comment reading', async () => { const r = await api('admin/test-reading', 'POST'); state.reading.replaceChildren(bullets(r.lines), h('p.small.soft', null, '64 made-up comments in English, Hindi, Marathi and Roman Hindi. This is a small, hard set, not an accuracy figure for real comments.')); }, 'btn.small')),

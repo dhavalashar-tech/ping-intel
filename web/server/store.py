@@ -86,6 +86,20 @@ def set_setting(key: str, value) -> None:
         c.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, json.dumps(value)))
 
 
+def design() -> dict:
+    """The design switch and its template. Off until an admin turns it on."""
+    return {"on": False, "template": "midnight", "own": None, **get_setting("design", {})}
+
+
+def design_log(tool: str, why: str) -> None:
+    """How often the template was used, and why the standard PDF went out the last time it wasn't."""
+    d = get_setting("design_log", {"used": 0, "kept": 0, "last": None})
+    d["kept" if why else "used"] += 1
+    if why:
+        d["last"] = {"tool": tool, "why": why, "at": time.time()}
+    set_setting("design_log", d)
+
+
 def limits() -> dict:
     saved = get_setting("limits", {})
     return {role: {**d, **saved.get(role, {})} for role, d in S.DEFAULT_LIMITS.items()}

@@ -8,7 +8,7 @@ from typing import Callable
 
 from . import settings as S  # noqa: F401  (puts the tools on the path)
 from . import store
-from tools.engine import manager, meter
+from tools.engine import design, manager, meter
 
 log = logging.getLogger("ping_intel")
 pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="job")
@@ -50,9 +50,13 @@ def submit(user: dict, tool: str, title: str, limit: int | None, fn: Callable, q
 
     def run():
         spent, status = meter.start(), "failed"
+        design.clear()
         try:
             result, pdf, name = manager.publish(tool, fn, lambda text, frac: store.job_step(jid, text, frac),
                                                 lambda d: store.add_decision(jid, d))
+            pdf, why = design.apply(pdf, store.design())          # approved already: only the look can change
+            if why is not None:
+                store.design_log(tool, why)
             if result.get("title"):
                 store.job_title(jid, result["title"])
             store.job_done(jid, result, pdf, name)
