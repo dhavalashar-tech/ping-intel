@@ -98,7 +98,7 @@ def analytics_lines(analytics: dict | None) -> str:
     if analytics.get("countries"):
         lines.append("Top countries by views: " + ", ".join(f"{c['country']} {c['pct']}%" for c in analytics["countries"][:6]) + ".")
     if analytics.get("cities"):
-        lines.append("Top cities by views: " + ", ".join(f"{c['city']} {c['pct']}%" for c in analytics["cities"][:6]) + ".")
+        lines.append("Top cities, as a share of all views (YouTube names the city for a part of them only): " + ", ".join(f"{c['city']} {c['pct']}%" for c in analytics["cities"][:6]) + ".")
     if analytics.get("subscribed"):
         lines.append("Views by subscription: " + ", ".join(f"{k} {v}%" for k, v in analytics["subscribed"].items()) + ".")
     if analytics.get("devices"):

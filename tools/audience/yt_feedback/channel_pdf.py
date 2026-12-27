@@ -117,7 +117,7 @@ def _analytics(pdf: _PDF, a: dict | None):
     if d.get("gender"):
         blocks.append(("Gender", [(gender_label(k), v) for k, v in d["gender"].items()]))
     if a.get("cities"):
-        blocks.append(("Top cities", [(c["city"], c["pct"]) for c in a["cities"][:6]]))
+        blocks.append(("Top cities (of all views)", [(c["city"], c["pct"]) for c in a["cities"][:6]]))
     if a.get("countries"):
         blocks.append(("Top countries", [(country(c["country"]), c["pct"]) for c in a["countries"][:6]]))
     extra = [(SUBS.get(k, k), v) for k, v in (a.get("subscribed") or {}).items()]

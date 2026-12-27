@@ -53,6 +53,12 @@ def _own(r):
     return int(r["views"]) - (int(a) if a is not None and a == a else 0)
 
 
+def _seen(r):
+    """How much of it was watched, without ads where that was measured."""
+    own = r.get("own_pct_viewed")
+    return own if own is not None and own == own else r["averageViewPercentage"]
+
+
 def _ads(r):
     """What to tell the AI about ads on this video."""
     s = organic.share(r)
@@ -63,7 +69,7 @@ def _prompt(title, stats, life):
     top = _best(life)
     rows = "\n".join(
         f'{i + 1}. "{r["title"]}" | {r["format"]} | {int(r["length"] or 0)}s | posted {r["published"]} | '
-        f'views={_own(r)} | viewed={r["averageViewPercentage"]:.0f}% | engagement={r["engagement_rate"]}% | '
+        f'views={_own(r):,} | viewed on average={_seen(r):.0f}% | engagement={r["engagement_rate"]}% | '
         f'subs+={int(r["subscribersGained"])}{_ads(r)}'
         for i, (_, r) in enumerate(top.iterrows()))
     fm = life.get("formats")
@@ -88,6 +94,8 @@ def _prompt(title, stats, life):
             f"subscribers gained):\n{rows}\n\n"
             "Group the videos into 3-6 content categories from their titles, and judge what works using views, "
             "engagement, % watched and subscribers gained. Use only this data; don't invent facts. "
+            "\"viewed on average\" is the average part of a video that was watched: never write that viewers watch to the end or subscribe from it. "
+            "Write big numbers with commas and rates with %. "
             "A video marked AD-LED got most of its views from ads: never use it as a strength, an example or proof of what works.\n\n"
             "Return ONLY a JSON object with exactly this structure (no markdown):\n"
             f"{json.dumps(schema, indent=1)}\n\n3-5 strengths. Write in English. Be specific and concise.")

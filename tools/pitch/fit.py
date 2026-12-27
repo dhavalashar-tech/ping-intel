@@ -343,7 +343,7 @@ def measured(f: dict) -> str:
     """The score with what stands behind it, so 100 of 100 from three parts doesn't look like five."""
     n = sum(p["known"] for p in f["parts"])
     left = [p["name"].lower() for p in f["parts"] if not p["known"]]
-    return f"Fit score: {f['score']} of 100, measured from {_day(f['start'])} to {_day(f['end'])}." + (f" It rests on {n} of 5 parts: {_and(left)} could not be measured." if left else "")
+    return f"Fit score: {f['score']} of 100, measured from {_day(f['start'])} to {_day(f['end'])}. It shows how well the audience and the topics match the brand, not how a campaign will do." + (f" It rests on {n} of 5 parts: {_and(left)} could not be measured." if left else "")
 
 
 def limitation(f: dict) -> str:

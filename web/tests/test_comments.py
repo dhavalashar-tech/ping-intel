@@ -545,7 +545,7 @@ def test_brief_4_names_are_joined_and_the_evidence_stays():
     cs = said_by(raw)
     before = [c.text for c in cs]
     rep, look, m = make(cs, labelled(raw), sec=knows(raw))
-    assert {(c["topic"], c["n"]) for c in m["ledger"].cards} == {("rava type", 3), ("recipe", 2)} and [c.text for c in look.values()] == before
+    assert {(c["topic"], c["n"]) for c in m["ledger"].cards} == {("rava type", 3), ("video", 2)} and [c.text for c in look.values()] == before
     assert all(p["quote"] in look[i].text for i, x in m["ledger"].labels.items() for p in x["points"])
 
 

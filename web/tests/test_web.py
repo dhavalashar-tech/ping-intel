@@ -738,7 +738,7 @@ def test_ai_is_told_and_the_report_says_it(monkeypatch):
     d = with_dosa(monkeypatch)
     p = usp._prompt("Ch", {}, d["lifetime"])
     line = next(x for x in p.splitlines() if "3 Batters" in x)
-    assert "views=200000" in line and "AD-LED" in line and not line.startswith("1.")
+    assert "views=200,000" in line and "AD-LED" in line and not line.startswith("1.")
     monkeypatch.setattr(usp.voice, "ask_json", lambda *a, **k: {"content_that_works": [{"category": "Dosa", "video_numbers": [1], "examples": ["3 Batters 1 Dosa", "Home recipe number 01"]}]})
     u = usp.analyse("Ch", {}, d["lifetime"], "k")
     assert u["content_that_works"][0]["examples"] == ["Home recipe number 01"] and u["without_ads"]

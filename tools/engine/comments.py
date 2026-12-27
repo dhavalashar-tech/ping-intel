@@ -475,6 +475,22 @@ def group_topics(labels: dict[str, dict], ask) -> tuple[dict[str, str], bool]:
     return result, worked
 
 
+RESULTS = {"result", "results", "outcome", "video", "recipe", "dish"}
+
+
+def plain_praise(topics: dict[str, str], labels: dict[str, dict], title: str) -> dict[str, str]:
+    """"Nankhatai", "recipes" and "nankhatai results" under a video about nankhatai all say one thing: people like it as a whole. They become one topic,
+    so that praise is not split and never fills the headline with the video's own name. Only where nearly everything said is praise."""
+    stem = lambda w: w[:-1] if len(w) > 3 and w.endswith("s") else w  # noqa: E731
+    known, said = {stem(w) for w in claims.words(title)} | {stem(w) for w in RESULTS}, defaultdict(Counter)
+    for x in labels.values():
+        for p in x["points"]:
+            if p["intent"] not in (SIGN, "failed") and not p.get("new"):
+                said[topics.get(p["topic"], p["topic"])][p["intent"]] += 1
+    same = {n for n, c in said.items() if (w := {stem(x) for x in claims.words(n)}) and w <= known and c["praise"] >= .9 * sum(c.values())}
+    return {**topics, **{t: "video" for t in {p["topic"] for x in labels.values() for p in x["points"]} | set(topics) if topics.get(t, t) in same and IN_IT not in t}}
+
+
 # ---------- 3. code counts ----------
 def add_up(rows: dict[str, dict]) -> dict:
     """The only place where anything is counted. rows: {c1: {"at", "mood", "pts": [[topic, intent]], "by", "likes"}}"""
@@ -1202,6 +1218,7 @@ def notes(video: dict, comments: list, language: str = "English", asked: int = 0
         raise manager.SendBack(f"{len(failed):,} of {len(lookup):,} comments could not be read, so the report was not released. Please run it again.")
     say("Finding the topics", .66)
     topics, grouped = group_topics(labels, grouper)
+    topics = plain_praise(topics, labels, str(video.get("title") or ""))
     led = Ledger(lookup, aside, labels, failed, topics)
     say("A second AI is reading the comments behind every count", .7)
     au = audit(led, second, str(video.get("id") or video.get("title")), third, fix, lambda f: say("A second AI is reading the comments behind every count", .7 + .13 * f), str(video.get("title") or ""))

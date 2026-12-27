@@ -33,6 +33,13 @@ RETENTION = re.compile(r"\b(view(?:ed|ers)|held|hold|kept|watch\w*|retention)\b"
 MORE = re.compile(r"\b(more|again|repeat\w*|cop(?:y|ies|ying)|another|similar|follow[- ]?ups?|sequels?|series|replicat\w*|double down|build on|recreat\w*|"
                   r"model|formula|template|like (?:this|it|that|these)|such as|same (?:style|format|idea|kind))\b", re.I)
 NOT = re.compile(r"\b(don't|do not|not|never|stop|avoid|instead of|rather than|without ads|before|check|test|pause|cut|review)\b", re.I)
+TO_THE_END = re.compile(r"\b(?:watch|view|stay|finish)\w*\b[^.;]{0,60}\b(?:to|till|until) (?:the )?(?:very )?end\b|\bwatch\w* (?:\w+ )?(?:in full|fully|completely)\b", re.I)
+LOYAL = re.compile(r"\bloyal\b(?! (?:viewers|few|base))|\bsubscribe from\b|\binto (?:\w+ )?subscribers\b", re.I)
+YEARS_OLD = re.compile(r"\b(\d{1,2})[\s-]years?[\s-](?:old[\s-])?(?:\w+ )?(?:library|channel|archive|catalogue|catalog|collection|history|brand)\b", re.I)
+LATER = re.compile(r"\bbefore you decide\b|\bdecide (?:then|later|after)\b|\blook at (?:them|it) again\b", re.I)
+WEEKS_AHEAD = re.compile(r"\bweeks? (?:before|ahead|early|earlier|in advance)\b", re.I)
+PERIOD = re.compile(r"\b(?:quarter|this period|these (?:three|3) months|last 90 days)\b", re.I)
+WHOLE = re.compile(r"\b(?:lifetime|all[- ]time|ever|12 months|past year|last year|over a year)\b", re.I)
 COMMON = set("video videos short shorts long form longform recipe recipes upload uploads uploading title titles titled hashtag hashtags making posting "
              "make more less this that with from into your them they than and the for one two three dish dishes multi seasonal special offs like "
              "bundling using adding labels label same style new old viewers channel content format until instead".split())
@@ -53,12 +60,21 @@ def _val(s: str) -> tuple[float, float]:
 
 class Facts:
     """Everything the written part may refer to, taken from the same data as the tables."""
+    age = own = sub_share = None
+    soon, year_counts = {}, frozenset()
 
     def __init__(self, data: dict, start, end):
         self.counts, self.pcts, self.clocks, self.videos = set(), set(), set(), {}
-        self.view_pcts, self.view_counts = set(), set()
+        self.view_pcts, self.view_counts, self.year_counts = set(), set(), set()       # year_counts: from the brand check, which looks at a year
+        self.age, self.soon = report.age(data), report.coming()
+        self.own = report.organic_views(data) or (None if data.get("totals") is None or data["totals"].empty else float(data["totals"].iloc[0]["views"]))
+        self.sub_share = report.loyalty(data).get("sub_views")
         add = self.counts.add
-        for key in ("totals", "traffic", "geo", "cities", "formats", "engaged", "subs_split", "daily", "yearly", "prev_totals", "prev_traffic"):
+        c = data.get("cities")
+        if c is not None and not c.empty:                    # the counts of the cities, but their share only of all views
+            self.counts |= {float(v) for v in c["views"]} | {float(m) / 60 for m in c.get("estimatedMinutesWatched", [])}
+            self.pcts |= {100 * float(v) / report.all_views(data) for v in c["views"]}
+        for key in ("totals", "traffic", "geo", "formats", "engaged", "subs_split", "daily", "yearly", "prev_totals", "prev_traffic"):
             self._frame(data.get(key))
         life = data.get("lifetime") or {}
         self._frame(life.get("formats"))
@@ -95,6 +111,7 @@ class Facts:
                                 [v.get("pct_viewed"), v.get("engagement"), v.get("pct_viewed_without_ads")], v)
         for v in (data.get("fit") or {}).get("videos") or []:
             self._video(v["title"], [v["views"], v["ad_views"], v["own_views"]], [], v)
+            self.year_counts |= {float(v["views"]), float(v["own_views"])}
         for f in (life.get("top"), data.get("videos"), data.get("recent")):
             if f is None or getattr(f, "empty", True) or "title" not in f:
                 continue
@@ -145,6 +162,28 @@ class Facts:
             v["split"] = True
             v["ads"], v["paid"] = max(v["ads"], float(ad) / float(row["views"])), int(ad)
 
+    def untrue(self, s: str, kind: str) -> list[str]:
+        """Claims about the channel that its own numbers contradict."""
+        out = []
+        if TO_THE_END.search(s) and not NOT.search(s):
+            out.append("YouTube gives the average part of a video that was watched. Nothing shows that viewers watch to the end")
+        if self.sub_share is not None and self.sub_share < .1 and LOYAL.search(s) and not NOT.search(s):
+            out.append(f"it calls the audience loyal or says it subscribes, but subscribers bring only {self.sub_share:.0%} of the views")
+        if (m := YEARS_OLD.search(s)) and self.age and int(m[1]) != self.age:
+            out.append(f"the channel is {self.age} years old, not {m[1]}")
+        if kind == "do" and STOP.search(s) and LATER.search(s):
+            out.append("it says to stop something and to decide about it later. Give one clear step")
+        for name, days in self.soon.items():
+            if days < 28 and name.removeprefix("Makar ").lower() in s.lower() and WEEKS_AHEAD.search(s):
+                out.append(f"{name} is only {days} days away, so 'weeks before' is too late. Say to publish now")
+        if self.own and PERIOD.search(s) and not WHOLE.search(s):
+            for m in NUM.finditer(s):
+                v, step = _val(m[2])
+                k = SCALE.get((m[3] or "").lower().rstrip("s"), 1)
+                if m[3] not in ("%", "percent") and v * k > self.own and _near(v * k, step * k, self.year_counts) and not _near(v * k, step * k, self.counts):
+                    out.append(f"{m[0].strip()} was counted over a year. Don't set it against this period")
+        return out
+
     def named(self, text: str) -> list[dict]:
         """Ad-led videos this text talks about, in quotes or not: 'more recipes like 3 batters 1 dosa'."""
         stem = lambda w: w[:-1] if len(w) > 3 and w.endswith("s") else w  # noqa: E731
@@ -194,8 +233,41 @@ def _bad_numbers(text: str, counts, pcts, clocks) -> tuple[list[str], int]:
     return bad, seen
 
 
+SHORT_FORM = re.compile(r"\b(?:e\.g|i\.e|vs|approx|no|dr|mr|mrs|ms|st)\.(?=\s)", re.I)
+LEANS = re.compile(r"^(?:those|these|that|this|they|it|both|so|but|and|however|also|instead|the same|neither|none of (?:them|these|those))\b", re.I)
+
+
 def sentences(t: str) -> list[str]:
-    return [s for s in re.split(r"(?<=[.!?])\s+(?=[A-Z\u0900-\u097F'\"\u2018\u201c])", str(t).strip()) if s]
+    """Split into sentences, never inside a quoted title or after "e.g.", so nothing is cut in the middle."""
+    t = str(t).strip()
+    hide = lambda m: re.sub(r"[.!?]", lambda c: chr(0xE000 + ord(c[0])), m[0])  # noqa: E731
+    t = SHORT_FORM.sub(hide, QUOTE.sub(lambda m: hide(m) if len(m[1]) > 1 else m[0], t))
+    back = lambda s: re.sub("[\ue000-\ue0ff]", lambda c: chr(ord(c[0]) - 0xE000), s)  # noqa: E731
+    return [back(s) for s in re.split(r"(?<=[.!?])\s+(?=[A-Z\u0900-\u097F'\"\u2018\u201c])", t) if s]
+
+
+def without(text: str, drop: set[str]) -> str:
+    """The text without these sentences, and without the ones after them that only make sense beside them ("Those views were bought")."""
+    out, gone = [], False
+    for s in sentences(text):
+        gone = s in drop or gone and bool(LEANS.match(s))
+        if not gone:
+            out.append(s)
+    return " ".join(out)
+
+
+def neat(text: str) -> str:
+    """Numbers as people write them: 2453339 gets its commas, "4.52 engagement rate" its %, "0.901 of" becomes "90% of"."""
+    titles = [m.span() for m in QUOTE.finditer(text)]
+    if titles:                                               # a video's title stays as its owner wrote it
+        out, at = [], 0
+        for a, b in titles:
+            out += [neat(text[at:a]) if QUOTE.search(text[at:a]) is None else text[at:a], text[a:b]]
+            at = b
+        return "".join(out) + (neat(text[at:]) if QUOTE.search(text[at:]) is None else text[at:])
+    text = re.sub(r"\b(\d{1,2}\.\d{1,2})(?=\s+engagement\b)", r"\1%", text)
+    text = re.sub(r"(?<![\d.,])0\.\d{2,3}(?= of\b)", lambda m: f"{float(m[0]) * 100:.0f}%", text)
+    return re.sub(r"(?<![\w.,/#=_-])\d{5,}(?![\w,/_-]|\.\d)", lambda m: f"{int(m[0]):,}", text)
 
 
 def examine(text: str, kind: str, f: Facts) -> tuple[list[tuple[str | None, str]], int]:
@@ -231,7 +303,7 @@ def examine(text: str, kind: str, f: Facts) -> tuple[list[tuple[str | None, str]
             out.append((s, f"{', '.join(bad)} is not in the data"))
         if TIMES.search(rest):
             out.append((s, f"'{TIMES.search(rest)[0]}' is a comparison the data doesn't state. Give the two numbers instead"))
-        for why in filter(None, (claims.promise(rest), claims.crowd(rest))):
+        for why in filter(None, (claims.promise(rest), claims.crowd(rest), *f.untrue(rest, kind))):
             out.append((s, why))
         if hits and ORGANIC.search(rest):
             v = next((v for v in hits if v["ads"] >= .3), None) or next((v for v in hits if not v["split"]), None)
@@ -307,6 +379,7 @@ def lines(data: dict) -> list[dict]:
         each(adv.get(label), "actions", "do")
     u = data.get("usp") or {}
     put(u, "usp", "say")
+    each(u, "strengths", "good", "title")
     each(u, "strengths", "good", "evidence")
     each(u, "content_that_works", "say", "why")
     put(u, "formats", "say")
@@ -413,6 +486,9 @@ def _problems(ls, f) -> tuple[dict[int, list], int]:
 
 def _clear(data: dict) -> None:
     """Take out what was emptied."""
+    for x in (data.get("usp") or {}).get("strengths") or []:
+        if isinstance(x, dict) and x.get("title", "") is None:
+            x["title"] = ""                                  # its evidence can stand alone
     for v in (data.get("recent_decode") or {}).get("videos") or []:
         if isinstance(v, dict) and v.get("summary", "") is None:
             v["summary"] = ""
@@ -473,12 +549,14 @@ def judge(texts: dict[int, str], src: str, key: str, model=None) -> dict[int, st
     return {**out, **{i: "it was not checked" for i in left}} if heard else None
 
 
-def settle(ls: list[dict], find, src: str, key: str = "", model=None) -> dict:
+def settle(ls: list[dict], find, src: str, key: str = "", model=None, tidy=lambda t: t) -> dict:
     """Check the lines, have the bad ones corrected, check again, and empty what still fails (set to None).
     find(ls) -> ({line number: [(sentence or None for all of it, why)]}, facts compared).
     With a key, a line comes out only when the second reader approved that very wording: a rewritten line is judged again, and when nobody can judge,
     no line comes out. Without a key (samples, tests) only the code's own rules apply."""
     text = lambda i: str(ls[i]["box"][ls[i]["key"]] or "")  # noqa: E731
+    for i in range(len(ls)):
+        ls[i]["box"][ls[i]["key"]] = tidy(text(i))
     before = [text(i) for i in range(len(ls))]
     bad, seen = find(ls)
     said = judge(dict(enumerate(before)), src, key, model) if key and ls else {}
@@ -497,7 +575,7 @@ def settle(ls: list[dict], find, src: str, key: str = "", model=None) -> dict:
             break
         new = {}
         for x in got.get("fixes") or []:
-            if isinstance(x, dict) and x.get("id") in bad and (t := str(x.get("text") or "").strip()) != text(x["id"]):
+            if isinstance(x, dict) and x.get("id") in bad and (t := tidy(str(x.get("text") or "").strip())) != text(x["id"]):
                 ls[x["id"]]["box"][ls[x["id"]]["key"]] = t
                 new[x["id"]] = t
         wrong = find(ls)[0]
@@ -509,7 +587,7 @@ def settle(ls: list[dict], find, src: str, key: str = "", model=None) -> dict:
     for i, p in bad.items():
         drop = {s for s, _ in p}
         log.info("Removed from report: %s", [w for _, w in p])
-        ls[i]["box"][ls[i]["key"]] = "" if None in drop else " ".join(s for s in sentences(text(i)) if s not in drop)
+        ls[i]["box"][ls[i]["key"]] = "" if None in drop else without(text(i), drop)
     gone = [i for i in range(len(ls)) if not text(i)]
     changed = sum(1 for i in range(len(ls)) if text(i) and text(i) != before[i])
     for i in gone:
@@ -524,7 +602,7 @@ def check(data: dict, start, end, key: str = "", model=None) -> dict:
     if not ls:
         manager.record(0)
         return {"facts": 0, "corrected": 0, "removed": 0, "reviewed": True}
-    r = settle(ls, lambda x: _problems(x, f), _source(data, start, end) if key else "", key, model)
+    r = settle(ls, lambda x: _problems(x, f), _source(data, start, end) if key else "", key, model, neat)
     _clear(data)
     return r
 

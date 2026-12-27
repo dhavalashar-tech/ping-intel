@@ -184,7 +184,7 @@ def fetch_analytics(session: requests.Session, video_ids: list[str]) -> dict:
 
     def cities():
         rows = _report(session, dimensions="city", metrics="views", sort="-views", maxResults=10)
-        total = sum(r[1] for r in rows) or 1
+        total = max((out.get("totals") or {}).get("views", 0), sum(r[1] for r in rows)) or 1      # of all views: YouTube names the city for a part of them only
         # Keep readable names only; YouTube may return some cities as internal codes like "/m/0abc".
         return [{"city": c, "views": int(v), "pct": round(100 * v / total, 1)} for c, v in rows if not str(c).startswith("/")]
 
