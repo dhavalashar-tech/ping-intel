@@ -188,3 +188,6 @@ th{border-bottom:1px solid #9dbbe0;color:var(--soft);font-weight:600}td,th{paddi
 /* Ping Shield, always in sight on a scan's result */
 .shield{padding:30px 34px;border-radius:28px;background:var(--wash);display:grid;gap:14px;justify-items:start}.shield h2{font-size:1.6rem;letter-spacing:-.02em}.shield p{max-width:44em}.shield .btn:not(.go){background:#fff}
 @media(max-width:560px){.shield{padding:24px 20px}.shield .row,.shield .btn{width:100%}}
+
+/* limits for one person */
+.person{padding:18px 0;border-top:1px solid var(--line);display:grid;gap:14px}.person>.row{align-items:center}.person input[type=email]{flex:1 1 240px;max-width:380px}.runs{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:12px}.runs label{display:grid;gap:5px;font-size:.92rem;align-content:start}.runs small{color:var(--soft)}.runs input{width:100%;min-width:0}

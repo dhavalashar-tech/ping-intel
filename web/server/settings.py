@@ -91,6 +91,21 @@ DEFAULT_LIMITS = {
 }
 
 
+def email_limits(text: str) -> dict:
+    """"a@x.com:audience=10,diagnosis=2;b@x.com:pitch=3" -> {email: {tool: runs}}. What can't be read is left out, never guessed."""
+    out = {}
+    for person in text.split(";"):
+        email, _, rest = person.strip().partition(":")
+        mine = {t.strip(): int(n) for t, _, n in (x.partition("=") for x in rest.split(",")) if t.strip() in QUOTAS and n.strip().isdigit() and int(n) <= 100000}
+        if "@" in email and mine:
+            out[email.strip().lower()] = mine
+    return out
+
+
+# Limits for single people, kept in the settings so they outlive a restart. The Admin page can change them until the next one.
+EMAIL_LIMITS = email_limits(env("EMAIL_LIMITS"))
+
+
 def key_status() -> list[dict]:
     """What is set up and what is missing. Never returns a value, only whether it is there."""
     g = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)

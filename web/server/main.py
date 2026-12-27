@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 import time
@@ -160,7 +161,10 @@ def dev_login():
 
 
 def limit_for(u: dict, tool: str) -> int | None:
-    return 0 if tool in S.PAID_ONLY else None if u["role"] == "admin" else store.limits()[u["role"]][tool]
+    if tool in S.PAID_ONLY or u["role"] == "admin":
+        return 0 if tool in S.PAID_ONLY else None
+    own = {} if u.get("viewing") else store.email_limits().get(u["email"].lower(), {})       # an admin looking around sees a normal creator's limits
+    return own.get(tool, store.limits()[u["role"]][tool])
 
 
 def may_ask(u: dict) -> bool:
@@ -651,10 +655,38 @@ def job_case(jid: str, b: Case, u=Depends(current_user)):
 @app.get("/api/admin")
 def admin(u=Depends(admin_user)):
     store.cleanup()
-    return {"keys": S.key_status(), "limits": store.limits(), "access": store.access(), "people": [
+    return {"keys": S.key_status(), "limits": store.limits(), "email_limits": email_limits_view(), "access": store.access(), "people": [
         {**p, "role": auth.role_of(p["email"], p["hd"])} for p in store.usage_table()],
         "payments": store.list_payments(), "costs": store.list_costs(), "brands": store.brand_requests(), "cases": store.list_cases(), "decisions": store.list_decisions(), "copies": store.list_copies(), "drive": drive.ready(), "folder": store.get_setting("drive_folder", ""),
         "design": design_view(), "days": S.RETENTION_DAYS, "redirect": S.REDIRECT_URI, "domain": S.TEAM_DOMAIN}
+
+
+def email_limits_view() -> list[dict]:
+    """Who has limits of their own, what they used, and whether they can sign in at all."""
+    hd = {p["email"]: p["hd"] for p in store.usage_table()}
+    return [{"email": e, "limits": x, "used": store.used(e), "role": auth.role_of(e, hd.get(e, e.rpartition("@")[2]))} for e, x in sorted(store.email_limits().items())]
+
+
+class EmailLimits(BaseModel):
+    people: dict[str, dict[Literal["audience", "reupload", "matcher", "pitch", "diagnosis", "ranks", "fit"], int]] = Field(max_length=500)
+
+
+@app.put("/api/admin/email-limits")
+def admin_email_limits(b: EmailLimits, u=Depends(admin_user)):
+    out = {}
+    for email, x in b.people.items():
+        e = email.strip().lower()
+        if not re.fullmatch(r"[^@\s:;,=]+@[^@\s:;,=]+\.[^@\s:;,=]+", e) or len(e) > 200:
+            raise ToolError(f"This isn't an email address: {email.strip()[:80] or 'empty'}")
+        if e in out:
+            raise ToolError(f"{e} is in the list twice.")
+        if any(n < 0 or n > 100000 for n in x.values()):
+            raise ToolError("Limits must be 0 or more.")
+        if not x:
+            raise ToolError(f"Give {e} a limit for at least one tool, or remove the row.")
+        out[e] = x
+    store.set_setting("email_limits", out)
+    return {"people": email_limits_view()}
 
 
 def design_view() -> dict:

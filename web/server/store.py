@@ -105,6 +105,11 @@ def limits() -> dict:
     return {role: {**d, **saved.get(role, {})} for role, d in S.DEFAULT_LIMITS.items()}
 
 
+def email_limits() -> dict:
+    """{email: {tool: runs a month}} for the people who have limits of their own. A tool that isn't named follows the normal limit."""
+    return get_setting("email_limits", S.EMAIL_LIMITS)
+
+
 def access() -> dict:
     """mode: 'team' = Ping staff plus invited emails; 'open' = any Google account signs in as a creator."""
     return {"mode": S.ACCESS, "invited": S.INVITED_EMAILS, **get_setting("access", {})}

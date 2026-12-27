@@ -59,7 +59,7 @@ def start(origin: str):
         os.environ[name] = secret("shared", name) or secret(name)
     os.environ.update({
         "PING_INTEL_NO_ENV_FILE": "1", "DATA_DIR": data, "BASE_URL": origin, "REDIRECT_URI": origin, "INVITE_URL": f"{origin}/?invite=",
-        "ADMIN_EMAILS": f"{EMAIL},{secret('ADMIN_EMAILS')}", "ACCESS": secret("ACCESS"), "INVITED_EMAILS": secret("INVITED_EMAILS"), "DEV_LOGIN": "0",
+        "ADMIN_EMAILS": f"{EMAIL},{secret('ADMIN_EMAILS')}", "ACCESS": secret("ACCESS"), "INVITED_EMAILS": secret("INVITED_EMAILS"), "EMAIL_LIMITS": secret("EMAIL_LIMITS"), "DEV_LOGIN": "0",
         "GOOGLE_CLIENT_ID": secret("pitch", "google", "client_id") or secret("auth", "client_id"),
         "GOOGLE_CLIENT_SECRET": secret("pitch", "google", "client_secret") or secret("auth", "client_secret"),
         # Storage here is wiped on restart anyway, so a fresh key each time loses nothing.

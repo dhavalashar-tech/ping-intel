@@ -799,6 +799,33 @@ function designBlock(d) {
     STAGE && h('p.small.soft', null, 'This version forgets the switch and your template when Streamlit restarts, and goes back to the standard design.'));
   return box;
 }
+/** Runs a month for single people. An empty box means the normal limit. */
+function emailLimits(people, normal) {
+  const Q = ['audience', 'diagnosis', 'pitch', 'matcher', 'reupload', 'ranks', 'fit'], NAME = { audience: 'Audience Notes', diagnosis: 'Diagnosis', pitch: 'Pitch, Media Kit', matcher: 'Feed Matcher', reupload: 'Reupload Finder', ranks: 'Rank checks', fit: 'Fit checks' };
+  const box = h('div.stack'), rows = [], list = h('div.people'), none = h('p.soft', null, 'Nobody has limits of their own yet.');
+  const add = p => {
+    const role = p.role === 'team' ? 'team' : 'creator', mail = h('input', { type: 'email', required: true, value: p.email || '', placeholder: 'creator@gmail.com', 'aria-label': 'Email' }), n = {};
+    const row = { mail, n };
+    row.el = h('div.person', null, h('div.row', null, mail, p.email && h('span.tag' + (p.role ? '' : '.bad'), null, { admin: 'Admin, never limited', team: 'Ping team', creator: 'Creator' }[p.role] || 'Can\'t sign in yet'), h('button.link', { type: 'button', onclick: () => { row.el.remove(); rows.splice(rows.indexOf(row), 1); none.hidden = rows.length > 0; } }, 'Remove')),
+      h('div.runs', null, Q.map(t => h('label', null, h('span', null, NAME[t]), n[t] = h('input', { type: 'number', min: 0, max: 100000, step: 1, value: p.limits?.[t] ?? '', placeholder: String(normal[role][t]) }), p.used && h('small', null, `${p.used[t] || 0} used`)))));
+    rows.push(row); list.append(row.el); none.hidden = true; return row;
+  };
+  people.forEach(add);
+  const line = `EMAIL_LIMITS = "${people.map(p => `${p.email}:${Object.entries(p.limits).map(([t, n]) => `${t}=${n}`).join(',')}`).join(';')}"`;
+  box.append(h('p.small.soft', null, 'Runs a month for one person. Leave a box empty for the normal limit, shown in grey. 0 means no free runs. Runs a creator has paid for come on top.'), none, list,
+    h('div.row', null, h('button.btn', { type: 'button', onclick: () => add({}).mail.focus() }, 'Add a person'), act('Save email limits', async () => {
+      const out = {};
+      for (const r of rows) {
+        if (![r.mail, ...Object.values(r.n)].every(i => i.reportValidity())) return;
+        const e = r.mail.value.trim().toLowerCase(); if (out[e]) throw new Error(`${e} is in the list twice.`);
+        out[e] = Object.fromEntries(Q.filter(t => r.n[t].value !== '').map(t => [t, +r.n[t].value]));
+      }
+      const d = await api('admin/email-limits', 'PUT', { people: out }), shut = d.people.filter(p => !p.role).map(p => p.email);
+      box.replaceWith(emailLimits(d.people, normal)); toast(shut.length ? `Saved. These can't sign in yet: ${shut.join(', ')}. Add them under Who can sign in.` : 'Saved.');
+    }, 'btn.go')),
+    STAGE && people.length ? h('div.note.stack', null, h('p', null, h('b', null, 'To keep this list after a reboot, '), 'copy this line into Streamlit Secrets, above [auth].'), h('div.copy', { style: 'background:#fff;overflow-wrap:anywhere' }, line), h('div', null, copyBtn('Copy the line', line))) : '');
+  return box;
+}
 async function adminPage() {
   const mine = ++poll, d = await api('admin');
   if (mine !== poll) return;
@@ -819,6 +846,7 @@ async function adminPage() {
       state.reading = h('div'),
       h('p.small.soft', { style: 'overflow-wrap:anywhere' }, `Redirect address to add in Google Cloud: ${d.redirect}`)),
     block('Monthly runs per person', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, h('th', null, 'Tool'), h('th', null, 'Ping team'), h('th', null, 'Creators'))), h('tbody', null, Object.entries(me.tools).map(([t, n]) => h('tr', null, h('td', null, n), cell('team', t), cell('creator', t)))))), h('p.small.soft', null, 'Admins have no limit. Limits reset on the 1st, India time.')),
+    block('Email limits', emailLimits(d.email_limits, d.limits)),
     block('Who can sign in', field('Access', mode), field('Invited creators', invited, 'One email per line.'), h('div', null, act('Save limits and access', async () => { const L = {}; for (const r in limits) { L[r] = {}; for (const t in limits[r]) { if (!limits[r][t].reportValidity()) return; L[r][t] = +limits[r][t].value; } } await api('admin', 'PUT', { limits: L, mode: mode.value, invited: invited.value.split('\n') }); toast('Saved.'); }, 'btn.go'))),
     block('Who used what this month', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Person', 'Role', ...TEAM_TOOLS.map(t => t.short), 'Rank checks', 'Fit checks'].map(x => h('th', null, x)))), h('tbody', null, d.people.map(p => h('tr', null, h('td', null, p.email), h('td', null, p.role || 'no access'), [...TEAM_TOOLS.map(t => t.id), 'ranks', 'fit'].map(id => h('td', null, String(p.used[id]))))))))),
     block('Payments', d.payments.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Creator', 'Tool', 'Amount', 'Paid on', 'Run', 'Razorpay ID'].map(x => h('th', null, x)))), h('tbody', null, d.payments.map(p => h('tr', null, h('td', null, p.email), h('td', null, { fit: 'Fit check', pitch_white: 'Pitch, white label', audience_channel: 'Audience, whole channel' }[p.tool] || TEAM_TOOLS.find(t => t.id === p.tool)?.short), h('td', { style: 'white-space:nowrap' }, rupees(p.amount / 100), p.test ? ' (test)' : ''), h('td', { style: 'white-space:nowrap' }, new Date(p.paid * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })), h('td', null, p.used ? 'Used' : 'Not used yet'), h('td', null, p.payment_id)))))) : h('p.soft', null, 'No payments yet.')),
