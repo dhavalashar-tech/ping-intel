@@ -382,7 +382,7 @@ const AGES = ['13-17', '18-24', '25-34', '35-44', '45-54', '55-64', '65-'];
 function brandPicker() {
   let shown = [], on = -1, asked = 0, timer, filled = null;
   const box = h('ul.options', { role: 'listbox', id: 'brand-options', 'aria-label': 'Brands', hidden: true });
-  const none = h('small', { hidden: true, role: 'status' }, 'We don\'t have this brand yet. ', h('button.link', { type: 'button', style: 'padding:4px 0', onclick: () => askBrand(input.value.trim()) }, 'Ask us to add it'));
+  const none = h('small', { hidden: true, role: 'status' }, me.ask_brands ? 'We don\'t have this brand yet. ' : 'We don\'t have this brand yet. Fill in what it sells yourself.', me.ask_brands && h('button.link', { type: 'button', style: 'padding:4px 0', onclick: () => askBrand(input.value.trim()) }, 'Ask us to add it'));
   const input = h('input', { name: 'brand', id: 'brand', required: true, minlength: 2, maxlength: 80, placeholder: 'Start typing, e.g. Tata', autocomplete: 'off', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'brand-options', 'aria-autocomplete': 'list', oninput: typed, onkeydown: key, onblur: close, onfocus: () => { if (input.value && filled?.name !== input.value) typed(); } });
   function close() { box.hidden = true; on = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
   function mark(i) {
@@ -448,8 +448,8 @@ function brandRequests() {
     try { await api('brands/request', 'POST', { name: f.asked.value, website: f.website.value }); e.target.reset(); toast('Sent. We\'ll check the brand, and you\'ll see the answer here.'); await load(); } catch (x) { toast(x.message); } finally { b.disabled = false; }
   } }, h('div.two', null, field('Brand name', h('input', { name: 'asked', id: 'asked', required: true, minlength: 2, maxlength: 80 })), field('Its website', h('input', { name: 'website', required: true, minlength: 4, maxlength: 200, inputmode: 'url', autocapitalize: 'none', placeholder: 'www.brand.com' }))),
     h('p.small.soft', null, 'The Ping team checks every request. After that the brand shows up in the suggestions, with what it sells.'), h('div', null, b));
-  if (!PREVIEW) load();
-  return [h('details', { id: 'ask-brand', style: 'margin-top:14px' }, h('summary', null, 'Can\'t find the brand? Ask us to add it'), h('div.stack', null, form)), list];
+  if (!PREVIEW) load();                              // creators get the added brands even while asking is closed
+  return me.ask_brands && [h('details', { id: 'ask-brand', style: 'margin-top:14px' }, h('summary', null, 'Can\'t find the brand? Ask us to add it'), h('div.stack', null, form)), list];
 }
 function askBrand(name) {
   const d = document.getElementById('ask-brand'), i = document.getElementById('asked');

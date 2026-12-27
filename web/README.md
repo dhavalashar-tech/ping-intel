@@ -97,7 +97,7 @@ Known gaps: words are matched as written, so topics in another language must be 
 
 `web/static/brands.js` holds the brands that the fit check suggests, one line each: name, what it sells, word lists, 18+ kind, other names. Add a brand by adding a line. When it knows fewer than three matches, `web/server/brands.py` asks Wikidata (free, no key; the server needs to reach www.wikidata.org). Typing any other brand by hand always works.
 
-Creators can ask for a missing brand with its website. An admin checks it on the Admin page; an approved brand joins the suggestions for everyone at once. Requests and added brands live in the database, so on Streamlit they are lost at a restart: use Copy the added brands and put them into `brands.js`.
+The Ping team, and creators once `BRAND_REQUESTS=1` is set, can ask for a missing brand with its website. Leave it off until the database is permanent. An admin checks it on the Admin page; an approved brand joins the suggestions for everyone at once. Requests and added brands live in the database, so on Streamlit they are lost at a restart: use Copy the added brands and put them into `brands.js`.
 
 ## The check before a report is released
 

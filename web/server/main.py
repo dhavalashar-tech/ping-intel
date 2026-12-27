@@ -161,6 +161,10 @@ def limit_for(u: dict, tool: str) -> int | None:
     return 0 if tool in S.PAID_ONLY else None if u["role"] == "admin" else store.limits()[u["role"]][tool]
 
 
+def may_ask(u: dict) -> bool:
+    return staff(u) or S.BRAND_REQUESTS
+
+
 @app.get("/api/me")
 def me(request: Request):
     base = {"tools": S.QUOTAS, "google": bool(S.GOOGLE_CLIENT_ID and S.GOOGLE_CLIENT_SECRET), "dev": S.DEV_LOGIN}
@@ -173,6 +177,7 @@ def me(request: Request):
         base |= {"prices": S.PRICES, "pay_test": pay.test_mode(), "waiting": {p["tool"]: p["url"] for p in store.unpaid(u["email"], time.time() - pay.OPEN_FOR)}}
     if u["role"] == "creator":
         base["paid"] = store.paid_runs(u["email"])
+    base["ask_brands"] = may_ask(u)
     if u["role"] == "admin":
         base["brands"] = store.waiting_brands()                  # brand requests to look at
     quotas = [*S.QUOTAS, *(q for q in S.PAID_ONLY if u["role"] == "creator" and pay.sells(q))]
@@ -385,6 +390,8 @@ def brands_added(u=Depends(current_user)):
 
 @app.post("/api/brands/request")
 def brand_ask(b: BrandAsk, u=Depends(current_user)):
+    if not may_ask(u):
+        raise HTTPException(403, "Brand requests aren't open yet. You can type the brand and fill in the rest yourself.")
     name, site = " ".join(b.name.split()), brands.website(b.website)
     if len(name) < 2:
         raise ToolError("Write the brand's name.")
