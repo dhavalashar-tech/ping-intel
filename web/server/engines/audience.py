@@ -32,7 +32,7 @@ def cited(lookup: dict, *groups, video: str = "") -> dict:
 
 def video_payload(video: dict, rep, lookup: dict, n: int) -> dict:
     return {"kind": "video", "title": video["title"], "video": video, "report": rep.model_dump(), "comments_read": n,
-            "quotes": cited(lookup, rep.themes, rep.questions, rep.requests, rep.complaints, rep.praise, getattr(rep, "opportunities", []), video=video.get("id", ""))}
+            "quotes": cited(lookup, rep.themes, rep.questions, rep.requests, rep.complaints, rep.praise, getattr(rep, "opportunities", []), getattr(rep, "why", []), video=video.get("id", ""))}
 
 
 def video(url: str, max_comments: int, language: str):

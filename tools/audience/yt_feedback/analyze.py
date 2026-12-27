@@ -65,6 +65,15 @@ class CountedItem(Item):
     confirmed: bool = False
 
 
+class Why(BaseModel):
+    title: str
+    count: str
+    share_pct: int
+    detail: str = ""
+    text: str = ""
+    example_ids: list[str] = []
+
+
 class Opportunity(BaseModel):
     topic: str
     title: str = ""             # empty when the suggested wording was not approved
@@ -84,6 +93,7 @@ class CountedReport(FeedbackReport):
     complaints: list[CountedItem]
     praise: list[CountedItem]
     numbers: dict[str, int] = {}
+    why: list[Why] = []         # why the video matters to people
     opportunities: list[Opportunity] = []
     reading: list[str] = []     # how to read the numbers
     check: list[tuple[str, int]] = []          # what became of the second AI's objections

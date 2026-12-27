@@ -89,7 +89,7 @@ def finished(cs, **k):
     rep = audience.analyze.CountedReport.model_validate({**rep, "counted": m["receipt"]["read"], "notes": m["say"]}).model_dump()
     n = m["receipt"]["read"] + sum(m["receipt"]["left_out"].values())
     return {"kind": "video", "method": "count", "report": rep, "manifest": m["manifest"], "receipt": m["receipt"], "comments_read": n, "coverage": {"read": n, "total": n, "asked": n},
-            "quotes": {i: {"text": look[i].text} for g in (*manager.SHOWN, "opportunities") for x in rep[g] for i in x["example_ids"]}}
+            "quotes": {i: {"text": look[i].text} for g in (*manager.SHOWN, "opportunities", "why") for x in rep[g] for i in x["example_ids"]}}
 
 
 # ---------- ChatGPT's benchmark ----------
@@ -1070,6 +1070,115 @@ def test_real_5_the_key_test_really_asks_gemini(server, monkeypatch):  # noqa: F
     monkeypatch.setattr(ai, "gemini", lambda p, usage=None: (_ for _ in ()).throw(g.GeminiError("Gemini error 429: limit used up for secret-key")))
     said = main.test_keys({})["gemini"]
     assert "limit used up" in said and "secret-key" not in said
+
+
+# ---------- found beside two other tools: insight, and four mistakes ----------
+YEARS = {**{f"Eleven years and I still come back, number {n}": {"signs": [("returns", None)]} for n in range(10)}, **{f"Made it for Diwali and it was crisp, number {n}": {"signs": [("worked", None), ("occasion", "Diwali")]} for n in range(6)},
+         **{f"Making it for Christmas, number {n}": {"signs": [("occasion", "xmas")]} for n in range(3)}, "It reminds me of my mother": {"signs": [("memory", None)]}, **{f"Nice recipe, number {n}": {} for n in range(30)},
+         "Please make coconut barfi": {"new": "coconut barfi"}, "Tai besan ladoo please": {"new": "besan ladoo"}, "Besan ladoo recipe please": {"new": "besan ladoo"}, "Show bhakarwadi": {"new": "bhakarwadi"}, "More videos please": {"new": "new videos"}}
+
+
+def heart(said=YEARS, extra=lambda out: None):
+    def f(p):
+        if "names of topics" in p or p.startswith("These are groups"):
+            return {"groups": []}
+        out = []
+        for r in rows(p):
+            x, t = said[r["text"]], r["text"]
+            pts = [{"topic": x["new"], "intent": "request", "quote": t, "new": True}] if x.get("new") else [{"topic": "recipe", "intent": "praise", "quote": t}]
+            out.append({"id": r["id"], "kind": "comment", "mood": "positive", "points": pts, "signs": [{"sign": k, "quote": t, **({"which": w} if w else {})} for k, w in x.get("signs", [])]})
+        extra(out)
+        return {"comments": out}
+    return f
+
+
+def knows_heart(said=YEARS, objects=()):
+    def f(p):
+        out = []
+        for x in (json.loads(y) for y in p.splitlines() if y.startswith('{"id"')):
+            if "comment" not in x:
+                bad = ["choice"] if x.get("text") in C.FALSE_LINES else []
+            else:
+                me = said.get(x["comment"], {})
+                right = {f"sign: {C.SIGNS[k]}" for k, _ in me.get("signs", [])} | ({f"request: {me['new']}"} if me.get("new") else {"praise: recipe"} if me is not None and x["comment"] in said else set())
+                bad = [k for k, v in x.items() if k.startswith("point ") and (v.split(" (")[0] not in right or v.startswith("sign") and x["comment"] in objects)]
+            out.append({"id": x["id"], "ok": not bad, **({"wrong": bad} if bad else {})})
+        return {"verdicts": out}, "Gemini"
+    return f
+
+
+BOND = "People open this again before every Diwali. Bring it back to the top of your channel before the next one."
+
+
+def tells(text=BOND):
+    def f(p):
+        d = scribe()(p)
+        why = [json.loads(y) for y in p.split("WHY IT MATTERS:\n", 1)[1].split("CARDS:\n", 1)[0].splitlines() if y.startswith("{")] if "WHY IT MATTERS" in p else []
+        return {**d, "why": [{"id": x["id"], "text": text} for x in why]}
+    return f
+
+
+def test_insight_says_why_a_video_matters_and_code_counts_it():
+    r = finished(said_by(YEARS), lab=heart(), sec=knows_heart(), wr=tells())
+    why = {x["title"]: x for x in r["report"]["why"]}
+    assert list(why) == ["Viewers come back to this video", "Viewers tie it to an occasion", "Viewers tried it and it worked"]                    # ten, nine, six; one memory is no pattern
+    assert "10 comments" in why["Viewers come back to this video"]["count"] and why["Viewers tie it to an occasion"]["detail"] == "Named: Diwali (6), Christmas (3)." and "6 comments" in why["Viewers tried it and it worked"]["count"]
+    assert all(x["text"] == BOND for x in why.values()) and r["report"]["headline"].startswith("Viewers come back to this video (10 comments")
+    assert manager._video(r) == []
+    n = r["report"]["numbers"]
+    assert n["points"] == 55 and n["topics"] == 2                                                             # reasons never enter the other counts
+    r["manifest"]["rows"]["c1"]["signs"] = []
+    assert "something in the report is not what the counts say" in manager._video(r)
+
+
+def test_insight_needs_proof_and_a_second_reader():
+    def lie(out):
+        for x in out:
+            for s in x["signs"]:
+                if s["sign"] == "returns":
+                    s["quote"] = "words that nobody wrote"
+    assert "Viewers come back to this video" not in [x["title"] for x in make(said_by(YEARS), heart(extra=lie), sec=knows_heart(), wr=tells())[0]["why"]]
+    back = [t for t in YEARS if t.startswith("Eleven")]
+    objects = dict(third=lambda p: knows_heart(objects=back)(p)[0])
+    assert "Viewers come back to this video" not in [x["title"] for x in make(said_by(YEARS), heart(), sec=knows_heart(objects=back), wr=tells(), **objects)[0]["why"]]
+    for bad in ("Bring it back and your views will climb.", "Nine people said so.", ""):                       # a promise, a number, nothing: the standard line stands in
+        why = make(said_by(YEARS), heart(), sec=knows_heart(), wr=tells(bad))[0]["why"]
+        assert why and all(x["text"] in {t for _, t in C.phrases.WHY.values()} for x in why)
+    for junk in (None, "returns", [None, 5, {"sign": ["returns"]}, {"sign": "returns"}, {"sign": "rich", "quote": "x"}, {"sign": "occasion", "quote": "Nice recipe", "which": 7}]):
+        got, clean = C._read({"kind": "comment", "mood": "positive", "points": [], "signs": junk}, "Nice recipe here")
+        assert clean and all(p["topic"] == "occasion" for p in got["points"])
+
+
+def test_insight_is_on_the_pdf_and_a_lost_line_is_found():
+    r, look = finished(said_by(YEARS), lab=heart(), sec=knows_heart(), wr=tells()), make(said_by(YEARS), heart(), sec=knows_heart(), wr=tells())[1]
+    pdf = lambda rep: audience.counted_pdf.render({"title": "Dosa"}, audience.analyze.CountedReport.model_validate(rep), look)  # noqa: E731
+    assert manager.inspect(r, pdf(r["report"]), {"checks": 1}) == []
+    for k, v in (("text", ""), ("count", "90 comments from 9 commenters"), ("detail", ""), ("title", "They leave")):
+        rep = json.loads(json.dumps(r["report"]))
+        rep["why"][1][k] = v
+        assert HELD in manager.inspect(r, pdf(rep), {"checks": 1}), k
+
+
+def test_wishes_for_different_videos_are_not_one_need():
+    r = finished(said_by(YEARS), lab=heart(), sec=knows_heart(), wr=tells())["report"]
+    (w,) = [x for x in r["requests"]]
+    assert w["text"] == "Other videos they ask for" and w["mentions"] == 5
+    assert w["status"] == "What they wish for: Besan ladoo (2 comments from 2 commenters); Bhakarwadi (1 comment); Coconut barfi (1 comment); not said in 1." or w["status"].startswith("What they wish for: Besan ladoo (2 comments from 2 commenters); ")
+    assert r["opportunities"] == [] and any(x.startswith("Ask viewers which video to make first\n") for x in r["action_items"])
+    more = {**YEARS, "Ladoo of besan please tai": {"new": "besan ladoo"}, "Besan ladoo, please show": {"new": "besan ladoo"}}
+    (o,) = make(said_by(more), heart(more), sec=knows_heart(more), wr=tells())[0]["opportunities"]             # four people with the same wish are one
+    assert o["topic"] == "Besan ladoo" and "4 comments" in o["evidence"]
+    lump = {"groups": [{"name": "new recipe", "ids": ["t1", "t2"]}]}
+    assert C._merge(["coconut barfi", "besan ladoo"], {}, lambda p: lump)[0] == {}
+
+
+def test_the_readers_know_the_video_and_what_a_failed_try_is():
+    seen = []
+    make(some(60, 25), lambda p: (seen.append(p), reads(p))[1], sec=lambda p: (seen.append(p), agrees(p))[1])
+    assert 'The video: "Dosa"' in seen[0] and any('The video: "Dosa"' in p and "Another AI labelled" in p for p in seen)
+    assert all("never got it right till now" in p for p in seen if "Another AI labelled" in p or p.startswith("You label")) and '"new": true' in seen[0] and '"returns" = comes back' in seen[0]
+    cs = some(60, 25)
+    C.notes({"id": "v", "title": 'A {title} with "marks" {body}', "comment_count": len(cs)}, cs, labeller=reads, writer=picks, second=agrees, asked=len(cs))
 
 
 # ---------- found by the stress test ----------

@@ -78,3 +78,12 @@ MEASURES = ("time", "comments", "likes")
 
 def say(lang: str, key: str, **k) -> str:
     return TEXT.get(lang, TEXT["English"])[key].format(**{a: f"{b:,}" if isinstance(b, int) else b for a, b in k.items()})
+
+# Why a video matters to people: the title, and what to do about it when AI's own line can't be used. English only for now.
+WHY = {"returns": ("Viewers come back to this video", "This video has a life of its own. Link it from your newer videos, and bring it to the top of your channel before the time of year they need it."),
+       "worked": ("Viewers tried it and it worked", "Their results are your best proof. Ask for photos in a pinned comment and show a few of them in your next video."),
+       "occasion": ("Viewers tie it to an occasion", "Put this video forward a few weeks before the day, and make one more for the same occasion."),
+       "trust": ("Viewers trust you personally", "Answer these viewers by name, and speak to them in your next opening the way they speak to you."),
+       "shared": ("Viewers share it with family and friends", "Say in the video who it is for, and ask viewers whom they made it for."),
+       "memory": ("It reminds viewers of home or someone dear", "Tell your own story behind this one. They already answer with theirs.")}
+WHICH = "Ask viewers which video to make first"

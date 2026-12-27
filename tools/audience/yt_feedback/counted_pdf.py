@@ -254,6 +254,18 @@ def render(video: dict, r, lookup: dict) -> bytes:
         pdf.para(x, 10)
         pdf.ln(.8)
 
+    if r.why:
+        _h2(pdf, "Why viewers come back", 55, "What this video means to the people who wrote, beside what they ask for. A reason counts only when the comment itself says it.")
+        for x in r.why:
+            _room(pdf, 14 + _height(pdf, x.text, 9.8, 5, pdf.cw) + 14)
+            pdf.para(x.title, 10.8, ACCENT, bold=True, h=5.6)
+            pdf.para(x.count, 8.6, MUTED, h=4.4)
+            if x.detail:
+                pdf.para(x.detail, 8.6, MUTED, h=4.4)
+            if x.text:
+                pdf.para(x.text, 9.8, h=5)
+            _quoted(pdf, video, lookup, x.example_ids, 2)
+            pdf.ln(2.2)
     if r.opportunities:
         _h2(pdf, "Audience-driven content opportunities", 60, "Video ideas that come from these comments. Demand compares the needs within this video only. It says nothing about how a new video will do.")
         for i, o in enumerate(r.opportunities, 1):

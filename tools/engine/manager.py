@@ -99,7 +99,7 @@ def _counted(r: dict) -> list[str]:
     if any(json.dumps(p.get(k), sort_keys=True) != json.dumps(v, sort_keys=True) for k, v in again.items()) or p.get("counted") != c["read"]:
         out.append("something in the report is not what the counts say")
     if any(q not in m["rows"] or hashlib.sha256(x["text"].encode()).hexdigest()[:16] != m["rows"][q]["text"] for q, x in r["quotes"].items()) \
-            or any(i not in r["quotes"] for g in (*SHOWN, "opportunities") for x in p[g] for i in x["example_ids"]):
+            or any(i not in r["quotes"] for g in (*SHOWN, "opportunities", "why") for x in p[g] for i in x["example_ids"]):
         out.append("a quoted comment could not be found")
     if any(x.get("link") and hashlib.sha256(x["link"].rsplit("&lc=", 1)[-1].encode()).hexdigest()[:16] != m["rows"][q]["yt"] for q, x in r["quotes"].items() if q in m["rows"]):
         out.append("a link went to another comment")
@@ -329,6 +329,8 @@ def _printed(kind: str, r: dict) -> list[str]:
     quote = lambda ids, k: [pdf_report.shown(r["quotes"][i]["text"]) for i in ids[:k] if i in r["quotes"]]  # noqa: E731
     out = [f"{n['comments']:,} different comments", f"{n['points']:,} classified points", f"{n['asking']:,} ask a question", f"{n['requesting']:,} request something",
            p["headline"], *(x for x in p["summary"].split("\n") if x != p["sentiment"]["mood"])]
+    for x in p["why"]:
+        out += [f"{x['title']} {x['count']}", x["detail"], x["text"], *quote(x["example_ids"], 2)]
     for x in p["opportunities"]:
         out += [x["title"] or f"A video about: {x['topic']}", x["hook"], f"{x['share_of_top']}% of the comments behind this video's biggest need {x['evidence']}", *quote(x["example_ids"], 2)]
     out += [*p["action_items"], *p["video_ideas"], p["sentiment"]["mood"]]
