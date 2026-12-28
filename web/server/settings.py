@@ -68,16 +68,18 @@ TOOLS = {
     "pitch": "PING Pitch",
     "diagnosis": "Channel Diagnosis",
 }
+# What creators see: the tools by what they are for.
+CREATOR_NAMES = {"diagnosis": "Channel Check-up", "audience": "What Viewers Want", "pitch": "My Media Kit", "reupload": "Find My Copies", "matcher": "Get Suggested"}
 # What a creator can buy, and what Razorpay's page calls it. The last two have no free runs.
 SOLD = {
-    "audience": "Audience Voice Notes: one video",
-    "audience_channel": "Audience Voice Notes: a channel's latest videos",
-    "diagnosis": "Channel Diagnosis: one report",
+    "audience": "What Viewers Want: one video",
+    "audience_channel": "What Viewers Want: a channel's latest videos",
+    "diagnosis": "Channel Check-up: one report",
     "pitch": "My Media Kit: one brand pitch",
     "fit": "My Media Kit: one brand fit check",
     "pitch_white": "My Media Kit: one report without Ping branding",
-    "matcher": "Suggested Feed Matcher: one comparison",
-    "reupload": "Reupload Finder: one scan",
+    "matcher": "Get Suggested: one comparison",
+    "reupload": "Find My Copies: one scan",
 }
 PAID_ONLY = {"audience_channel": "audience", "pitch_white": "pitch"}
 PRICES = {t.strip(): int(p) for t, _, p in (x.partition("=") for x in env("RUN_PRICES", "audience=75,audience_channel=100,diagnosis=250,pitch=1000,pitch_white=1200,fit=100").split(","))

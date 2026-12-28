@@ -177,7 +177,8 @@ def me(request: Request):
     try:
         u = current_user(request)
     except HTTPException:
-        return {**base, "user": None}
+        # what the public home page says about free runs and prices, so it can never promise something else than the app gives
+        return {**base, "user": None, "offer": {"open": store.access()["mode"] == "open", "free": store.limits()["creator"], "prices": S.PRICES if pay.ready() else {}}}
     used = store.used(u["email"])
     if u["role"] == "creator" and pay.ready():
         base |= {"prices": S.PRICES, "pay_test": pay.test_mode(), "waiting": {p["tool"]: p["url"] for p in store.unpaid(u["email"], time.time() - pay.OPEN_FOR)}}
@@ -223,7 +224,7 @@ def run(u: dict, tool: str, title: str, fn, quota: str = "") -> dict:
     except store.LimitReached:
         if u["role"] == "creator" and pay.sells(quota):
             raise HTTPException(429, f"This needs a paid run (₹{S.PRICES[quota]:,}). Open the tool's page to buy one.")
-        raise HTTPException(429, f"You've used all your {'My Media Kit' if quota == 'pitch' and not staff(u) else S.QUOTAS[quota]}{'' if quota in ('ranks', 'fit') else ' runs'} for this month. They reset on the 1st. "
+        raise HTTPException(429, f"You've used all your {S.QUOTAS[quota] if staff(u) else S.CREATOR_NAMES.get(quota, S.QUOTAS[quota])}{'' if quota in ('ranks', 'fit') else ' runs'} for this month. They reset on the 1st. "
                                  "Need more? Write to partner.support@pingnetwork.in.")
 
 

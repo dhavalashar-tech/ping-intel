@@ -76,7 +76,7 @@ const talk = (what, cls = 'btn.small') => h('a.' + cls, { href: `mailto:${SUPPOR
 const BUY = {
   audience: { free: n => n === 1 ? 'video' : n + ' videos', line: 'Read one more video\'s comments' },
   audience_channel: { line: 'Read the comments on your latest 20 videos in one report' },
-  diagnosis: { free: n => n === 1 ? 'Diagnosis' : n + ' Diagnosis reports', line: 'Run one more Diagnosis' },
+  diagnosis: { free: n => n === 1 ? 'check-up' : n + ' check-ups', line: 'Run one more check-up' },
   pitch: { free: n => n === 1 ? 'brand pitch' : n + ' brand pitches', line: 'Make one more brand pitch' },
   pitch_white: { line: 'Make one report without Ping\'s name or logo' },
   fit: { free: n => n === 1 ? 'fit check' : n + ' fit checks', line: 'Check one more brand' },
@@ -146,14 +146,22 @@ const TEAM_TOOLS = [
   { id: 'reupload', name: 'Reupload Finder', short: 'Reupload Finder', line: 'Find copies and act on them', intro: 'Finds likely copies of a video by words, thumbnail and details. You review each one and send the real copies to Ping Shield.',
     give: 'The original video link', get: 'A ranked list of likely copies, the copied minutes, and a case for Ping Shield' },
 ];
-/* A creator works on one channel, their own, so they start with its check-up and the pitch becomes their media kit. */
+/* What a creator, or someone not signed in, sees. `said` is the question they come with, `know` is what the report answers.
+   The first three are the way through: fix the channel, listen to the viewers, then go to brands with proof. */
 const MINE = {
-  pitch: { name: 'My Media Kit', short: 'My Media Kit', line: 'Show brands why you fit', intro: 'A brand-ready report about your channel, from your own YouTube Analytics. Name a brand and check the fit first.', give: 'Your connected channel, and a brand if you have one in mind', get: 'A PDF to send to brands, with your audience, best content and a clear fit verdict' },
-  diagnosis: { intro: 'A full check-up of your channel: what works, what needs fixing, and what to do first.', give: 'Your connected channel and a date range' },
-  audience: { give: 'Any public video link, or your connected channel' },
+  diagnosis: { name: 'Channel Check-up', short: 'Check-up', said: 'What should I fix on my channel?', line: 'See what works, and what to do first', intro: 'YouTube Studio shows you graphs. We read them for you and say what to do.',
+    know: ['What\'s working, so you can repeat it', 'Where you lose viewers, and what to change', 'What to do first, in order'], give: 'Your connected channel and a date range' },
+  audience: { name: 'What Viewers Want', short: 'What Viewers Want', said: 'What is my audience telling me?', line: 'We read the comments you have no time for', intro: 'We read the comments and tell you what your viewers ask for, love and complain about.',
+    know: ['What viewers ask for again and again', 'What confused them or went wrong', 'Video ideas, with the comments behind them'], give: 'Any public video link, or your connected channel' },
+  pitch: { name: 'My Media Kit', short: 'My Media Kit', said: 'How do I get brands?', line: 'Send them proof, not just a message', intro: 'A brand-ready report about your channel, with your own YouTube numbers. Name a brand and check the fit first.',
+    know: ['Who watches you, and where they live', 'If you really fit the brand you want', 'Which of your videos to show that brand'], give: 'Your connected channel, and a brand if you have one in mind', get: 'A PDF to send to brands, with your audience, best content and a clear fit verdict' },
+  reupload: { name: 'Find My Copies', short: 'Find My Copies', said: 'Is someone copying my video?', line: 'Find the copies and send them to Ping Shield', intro: 'Finds likely copies of your video. You watch each one and send the real copies to Ping Shield.',
+    know: ['Which videos look like copies of yours', 'Which part of your video they used', 'Which ones to send for removal'], more: true },
+  matcher: { name: 'Get Suggested', short: 'Get Suggested', said: 'How do I show up next to bigger videos?', line: 'Compare your video with the one you want to sit next to', intro: 'Compares your video with a bigger one, and says what to change. YouTube decides what it suggests.',
+    know: ['If you already show up next to it', 'What it covers that your video misses', 'Titles, tags and a description to try'], more: true },
 };
 const isCreator = () => me.user?.role === 'creator';
-const tools = () => isCreator() ? ['diagnosis', 'audience', 'matcher', 'pitch', 'reupload'].map(id => ({ ...TEAM_TOOLS.find(t => t.id === id), ...MINE[id] })) : TEAM_TOOLS;
+const tools = () => isCreator() || !me.user ? Object.keys(MINE).map(id => ({ ...TEAM_TOOLS.find(t => t.id === id), ...MINE[id] })) : TEAM_TOOLS;
 const tool = id => tools().find(t => t.id === id);
 async function look(as) { viewAs = as; await load(); location.hash = 'home'; route(); }
 
@@ -163,7 +171,7 @@ function frame(current) {
   document.getElementById('viewbar')?.remove();
   if (me.user?.viewing) document.querySelector('.top').after(h('div.viewbar', { id: 'viewbar' }, h('div.wrap', null, h('b', null, 'Creator view. This is what a creator sees, with a creator\'s limits.'), act('Back to admin', () => look(''), 'btn.small'))));
   document.getElementById('who').replaceChildren(me.user
-    ? h('div.row', { style: 'flex-wrap:nowrap' }, me.user.role === 'admin' && current !== 'admin' && h('a.btn.small', { href: '#admin' }, me.brands ? `Admin (${me.brands})` : 'Admin'), me.user.role === 'admin' && act('Creator view', () => look('creator'), 'btn.small.wide'), act('Sign out', async () => { await api('logout', 'POST'); me.user = null; viewAs = ''; location.hash = 'home'; route(); }, 'btn.small')) : current === 'home' && !PREVIEW && !flown.get() ? h('button.btn.small', { type: 'button', onclick: () => askWho?.() }, 'Sign in') : signIn('btn.small'));
+    ? h('div.row', { style: 'flex-wrap:nowrap' }, me.user.role === 'admin' && current !== 'admin' && h('a.btn.small', { href: '#admin' }, me.brands ? `Admin (${me.brands})` : 'Admin'), me.user.role === 'admin' && act('Creator view', () => look('creator'), 'btn.small.wide'), act('Sign out', async () => { await api('logout', 'POST'); me.user = null; viewAs = ''; location.hash = 'home'; route(); }, 'btn.small')) : signIn('btn.small'));
 }
 function signIn(cls = 'btn.go', side = '') {
   if (PREVIEW) return h('span.tag', null, 'Preview');
@@ -174,14 +182,13 @@ function signIn(cls = 'btn.go', side = '') {
 const back = t => h('a.btn.back', { href: t ? '#' + t.id : '#home' }, t ? `Back to ${t.short}` : me.user ? 'Back to your tools' : 'Back to the home page');
 function head(t, extra) {
   const u = me.user && me.usage[t.id], r = t.id === 'matcher' && me.user && me.usage.ranks, f = t.id === 'pitch' && me.user && me.usage.fit;
-  return h('div.head', null, h('div.wrap', null, back(location.hash.startsWith('#job-') ? t : null), h('h1', null, t.name), h('p', null, t.intro),
+  return h('div.head', null, h('div.wrap', null, back(location.hash.startsWith('#job-') ? t : null), h('h1', null, isCreator() && location.hash === '#' + t.id ? t.said : t.name), h('p', null, t.intro),
     u && h('span.use', null, u.limit == null ? `${u.used} runs this month` : `${leftText(t.id, r ? ' comparisons' : t.id === 'pitch' ? ' reports' : ' runs')} this month`), r && h('span.use', { style: 'margin-left:8px' }, r.limit == null ? `${r.used} rank checks` : leftText('ranks', ' rank checks')),
     f && h('span.use', { style: 'margin-left:8px' }, f.limit == null ? `${f.used} fit checks` : leftText('fit', ' fit checks')), extra));
 }
 
-/* ---------- home: the launch ----------
-   Pad, "Creator or PING Team?", sign in, film, then the control board while the rocket keeps flying.
-   The question only sets the scene. Which dashboard opens is decided by the signed-in account, on the server. */
+/* ---------- home ----------
+   Signed out: the page that says what this is for. After the first sign-in on a device the launch film plays, then the tools open. */
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, narrow = matchMedia('(max-width:800px)'), narrow900 = matchMedia('(max-width:900px)');
 const greeting = () => { const n = new Date().getHours(); return n >= 4 && n < 12 ? 'Good Morning' : n >= 12 && n < 17 ? 'Good Afternoon' : 'Good Evening'; };
 const daylight = () => ({ 'Good Morning': '-morning', 'Good Afternoon': '', 'Good Evening': '-evening' })[greeting()];
@@ -197,11 +204,10 @@ function filmInto(el, name, poster) {
 const firstName = () => { const n = (me.user.name || '').trim(); return !n ? 'Captain' : n === 'Ping team' ? n : n.split(/\s+/)[0]; };
 /** The launch is for the first sign-in on this device. After that people go straight to their tools. */
 const flown = { get() { try { return localStorage.getItem('ping-flown') === '1'; } catch { return false; } }, set() { try { localStorage.setItem('ping-flown', '1'); } catch { } } };
-let askWho = null;                                 // the header's Sign in button uses it on the home page
-function launchPad(lifting, done) {
+function launchPad(done) {
   const video = cls => { const v = h('video' + cls, { playsinline: true, muted: true, preload: 'auto', 'aria-hidden': 'true', tabindex: '-1' }); v.muted = true; return v; };
   const film = video(''), title = h('h1'), line = h('p'), row = h('div.row');
-  let step = '', wait = 0, side = '';
+  let step = '', wait = 0;
   const shot = h('div.shot', null, film, act('Skip', () => board(), 'over.leap'), h('small', null, 'Launch film made with AI'));
   const hero = h('div.hero', null, shot, h('div.deck', null, h('div.wrap', null, h('div.say', { 'aria-live': 'polite' }, title, line), row)));
   const fresh = el => { el.classList.remove('new'); void el.offsetWidth; el.classList.add('new'); };
@@ -209,16 +215,8 @@ function launchPad(lifting, done) {
   const to = (name, ...buttons) => { step = hero.dataset.step = name; row.replaceChildren(...buttons.filter(Boolean)); if (buttons.length) fresh(row); };
   let ready;
   const load = () => { const v = narrow.matches ? 'tall' : 'wide', d = daylight(); hero.dataset.sky = d; ready = filmInto(film, `film-${v}${d}.mp4`, `start-${v}${d}.jpg`); return ready; };
-  function pad() { to('pad', !PREVIEW && h('button.btn.go', { type: 'button', onclick: who }, 'Yes, I am!'), h('a.btn', { href: '#sample-diagnosis' }, 'See a sample report')); say(`${greeting()}, Captain!`, 'Ready for take-off?'); }
-  function who() { const pick = (v, text) => h('button.btn.go', { type: 'button', onclick: () => { side = v; sign(); } }, text); to('who', pick('creator', 'Creator'), pick('team', 'PING Team')); say('Identify yourself, Captain!', 'Are you a Creator or PING Team?'); row.firstChild.focus({ preventScroll: true }); }
-  function sign() {
-    const google = STAGE ? ways.google && act('Sign in with Google', () => { lift.set(side); return api('stage-google', 'POST'); }, 'btn.go') : signIn('btn.go', side);
-    to('sign', google || h('a.btn.go', { href: '#signin', onclick: () => lift.set(side) }, 'Sign in'), STAGE && ways.google && ways.password && side === 'team' && h('a.btn', { href: '#signin', onclick: () => lift.set(side) }, 'Use the team password'), h('button.btn', { type: 'button', onclick: who }, 'Go back'));
-    say('All systems go!', side === 'team' ? 'Sign in with your @pingnetwork.in account.' : 'Sign in with your channel\'s Google account.'); row.firstChild.focus?.({ preventScroll: true });
-  }
   function launch() {
     clearTimeout(wait); to('fly'); say(`Welcome on board, ${firstName()}!`, 'Engines are burning.');
-    side = lifting?.side || '';
     if (calm) return board(); load().then(() => { if (step !== 'fly') return; film.currentTime = 0; return film.play(); }).catch(() => board());
     wait = setTimeout(board, 14000);               // never leave someone waiting on a slow film
   }
@@ -226,15 +224,14 @@ function launchPad(lifting, done) {
   function board() {
     if (step === 'board') return;
     step = 'board'; clearTimeout(wait); film.pause(); flown.set();
-    done(side === 'team' && isCreator() && !me.user.viewing);
+    done();
   }
   film.addEventListener('timeupdate', () => {
     if (step !== 'fly') return; const n = film.currentTime, now = n < 1.8 ? 'Engines are burning.' : n < 3.3 ? 'We have lift-off!' : 'Leaving Earth behind.'; if (line.textContent !== now) line.textContent = now;
     if (film.duration && n > film.duration - .3) board();
   });
   film.addEventListener('ended', board);
-  askWho = me.user ? null : () => { document.body.scrollTop = 0; scrollTo(0, 0); who(); };
-  return { hero, start() { if (me.user) launch(); else { pad(); load(); } } };
+  return { hero, start: launch };
 }
 const RINGS = '<g fill="none" stroke="#0296ff" stroke-width="16"><circle cx="150" cy="150" r="44"/><circle cx="150" cy="150" r="86" opacity=".3"/><circle cx="150" cy="150" r="128" opacity=".13"/></g><circle cx="150" cy="150" r="17" fill="#ff5c41"/>';
 const rings = () => svg('rings', '0 0 300 300', RINGS);
@@ -247,56 +244,65 @@ const leftShort = id => left(id) == null ? '' : left(id) ? `${left(id)} left` : 
 const when = x => `${new Date(x.created * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}${x.status === 'done' ? '' : x.status === 'failed' ? ', didn\'t finish' : ', running'}`;
 let picked = '', quick = false;                    // the tool open on the home page, and whether a form is being shown there
 /** The signed-in home: the five tools first. On a wide screen the chosen tool's own form opens beside them. */
-function desk(wrongSide) {
-  const all = tools(), box = h('section.start', { 'aria-live': 'polite' }), list = h('div.pick', { role: 'group', 'aria-label': 'Tools' }), recent = h('section.recent');
+function desk() {
+  const all = tools(), own = isCreator(), box = h('section.start', { 'aria-live': 'polite' }), list = h('div.pick', { role: 'group', 'aria-label': 'Tools' }), recent = h('section.recent');
   let conn = null;
   const mark = () => list.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === picked)));
   async function open(id) {
     picked = id; mark(); box.dataset.at = all.findIndex(t => t.id === id);
     const t = tool(id), mine = poll;
-    const draw = (...kids) => box.replaceChildren(rings(), h('h2', null, ASK[id]()), ...kids.flat(9).filter(Boolean));
+    const draw = (...kids) => box.replaceChildren(rings(), h('h2', null, own ? t.name : ASK[id]()), own ? h('ul.know', null, t.know.map(x => h('li', null, x))) : '', ...kids.flat(9).filter(Boolean));
     if (!conn) { draw(h('p.soft', null, 'Loading...')); conn = await api('channels'); if (mine !== poll || picked !== id) return; }
     quick = true;
     let part; try { part = FORMS[id](conn).flat(9).filter(Boolean); } finally { quick = false; }
     const heads = part.map((x, i) => x.tagName === 'H2' ? i : -1).filter(i => i >= 0), first = heads.length ? part.slice(heads[0] + 1, heads[1]) : part;
     const noChannel = (id === 'pitch' || id === 'diagnosis') && !conn.channels.some(c => c.status === 'connected');
-    draw(h('div.stack', null, first.filter(x => x.tagName !== 'SECTION' || noChannel)), h('p.get', null, h('b', null, 'You get: '), t.get.charAt(0).toLowerCase() === t.get.charAt(0) || /^[A-Z]{2}/.test(t.get) ? t.get : t.get.charAt(0).toLowerCase() + t.get.slice(1), '.'),
+    draw(h('div.stack', null, first.filter(x => x.tagName !== 'SECTION' || noChannel)), !own && h('p.get', null, h('b', null, 'You get: '), t.get.charAt(0).toLowerCase() === t.get.charAt(0) || /^[A-Z]{2}/.test(t.get) ? t.get : t.get.charAt(0).toLowerCase() + t.get.slice(1), '.'),
       h('div.row.more', null, left(id) != null && h('span', null, leftText(id, ' runs') + ' this month'), h('a', { href: '#' + id }, 'More options and your reports'), h('a', { href: '#sample-' + id }, 'See a sample')));
   }
-  list.append(...all.map(t => h('button', { type: 'button', 'data-id': t.id, 'aria-pressed': 'false', onclick: () => { if (narrow900.matches) location.hash = t.id; else open(t.id).catch(e => toast(e.message)); } },
-    svg('ic', '0 0 40 40', ICON[t.id]), h('span', null, h('b', null, t.name), h('span', null, t.line)), h('em', null, leftShort(t.id)))));
-  show(h('div.wrap.desk' + (isCreator() ? '.mine' : ''), null,
-    h('h1', null, `${hello()}, Captain. `, h('span', null, 'What\'s first today?')),
-    wrongSide && h('p.note', null, 'This account isn\'t on the PING Team, so here\'s your Creator dashboard.'),
+  const door = t => h('button', { type: 'button', 'data-id': t.id, 'aria-pressed': 'false', onclick: () => { if (narrow900.matches) location.hash = t.id; else open(t.id).catch(e => toast(e.message)); } },
+    svg('ic', '0 0 40 40', ICON[t.id]), h('span', null, h('b', null, own ? t.said : t.name), h('span', null, t.line)), h('em', null, leftShort(t.id)));
+  if (own) list.append(...all.filter(t => !t.more).map(door), h('p.small.soft', null, 'More help'), ...all.filter(t => t.more).map(door)); else list.append(...all.map(door));
+  show(h('div.wrap.desk' + (own ? '.mine' : ''), null,
+    own ? h('div', null, h('p.hey', null, `${hello()}, Captain`), h('h1', null, 'What do you want to know?')) : h('h1', null, `${hello()}, Captain. `, h('span', null, 'What\'s first today?')),
     h('div.bench', null, list, box),
-    left('diagnosis') != null && h('p.soft.runs', null, `Your runs reset on ${me.resets}.`, isCreator() && all.some(t => left(t.id) === 0) && [' Need more? ', talk('PING Intel', 'talk')]),
-    recent, h('p.small.again', null, h('button.link', { type: 'button', onclick: () => { const c = launchPad(null, () => { desk(false); }); show(c.hero); c.start(); } }, 'Watch the launch again'))));
+    own && h('div.human', null, h('div', null, h('b', null, 'Want a person to help?'), h('p', null, 'Ping\'s team can go through your report with you, one to one. This is a paid call.')), h('a.btn', { href: `mailto:${SUPPORT}?subject=${encodeURIComponent('I want to talk about my channel')}&body=${encodeURIComponent('Hi Ping team,\n\nI would like a one-to-one call about my channel. Please tell me the price and the times you have.\n\nMy channel: \nWhat I need help with: \nMy phone number: \n')}` }, 'Ask for a call')),
+    left('diagnosis') != null && h('p.soft.runs', null, `Your runs reset on ${me.resets}.`, own && all.some(t => left(t.id) === 0) && [' Need more? ', talk('PING Intel', 'talk')]),
+    recent, h('p.small.again', null, h('button.link', { type: 'button', onclick: () => { const c = launchPad(desk); show(c.hero); c.start(); } }, 'Watch the launch again'))));
   const mine = poll;
   if (!narrow900.matches) open(picked && tool(picked) ? picked : all[0].id).catch(e => toast(e.message));
   api('jobs').then(j => { if (mine !== poll || !j.jobs.length) return; recent.replaceChildren(h('h2', null, 'Your recent reports'), h('ul', null, j.jobs.slice(0, 6).map(x => h('li', null, h('a', { href: '#job-' + x.id }, x.title || 'Report'), h('div.small.soft', null, `${tool(x.tool)?.name || ''}, ${when(x)}`))))); }).catch(() => { });
 }
-/** Signed out, on a device that has already seen the launch. */
-function welcome() {
-  askWho = null;
-  return h('section.welcome', null, h('div.wrap', null, h('div.next', null, rings(), h('h1', null, `${hello()}, Captain`), h('p', null, 'Sign in to open your tools and reports.'),
-    h('div.row', null, STAGE && ways.google ? act('Sign in with Google', () => api('stage-google', 'POST'), 'btn.go') : signIn('btn.go'), STAGE && ways.google && ways.password && h('a.btn', { href: '#signin' }, 'Use the team password'), h('a.btn', { href: '#sample-diagnosis' }, 'See a sample report')),
-    h('button.link', { type: 'button', onclick: () => { const c = launchPad(null, () => { }); main.querySelector('.welcome').replaceWith(c.hero); c.start(); } }, 'Watch the launch'))));
+/** The public home page. What is free and what it costs comes from the server, never from this file. */
+function landing() {
+  const three = tools().filter(t => !t.more), more = tools().filter(t => t.more), o = me.offer, first = h('ol'), free = o?.free.diagnosis > 0;
+  const go = () => PREVIEW ? signIn() : STAGE && ways.google ? act(free && o.open ? 'Check my channel free' : 'Check my channel', () => { lift.set(''); return api('stage-google', 'POST'); }, 'btn.go')
+    : STAGE || !me.google ? signIn('btn.go') : h('a.btn.go', { href: `${ROOT}/oauth/login`, onclick: () => lift.set('') }, free && o.open ? 'Check my channel free' : 'Check my channel');
+  const invited = o && !o.open && h('p.small', null, `PING Intel is open to invited creators for now. Want to join? Write to ${SUPPORT}.`);
+  (PREVIEW ? Promise.resolve(PREVIEW.samples.diagnosis) : fetch(`${ROOT}/samples/diagnosis.json`).then(r => r.json())).then(d => first.append(...d.takeaways.next_actions.slice(0, 3).map(x => h('li', null, h('span', null, x.text))))).catch(() => first.closest('figure')?.remove());
+  show(h('section.wrap.lede', null, h('div', null, h('h1', null, 'You make the videos. We tell you what\'s next.'),
+      h('p', null, 'What to fix on your channel, what your viewers are asking for, and how to win brands.'),
+      h('div.row', null, go(), h('a.btn', { href: '#sample-diagnosis' }, 'See a sample report')),
+      h('p.small', null, 'From Ping Network, a YouTube Certified MCN. We only view your data. We can\'t post, edit or delete.'), invited),
+    h('figure', null, h('div', null, h('p', null, 'Channel Check-up for Demo Kitchen'), h('h2', null, 'Do these first'), first), h('figcaption', null, 'From the sample report. The channel and its numbers are invented.'))),
+  h('section.asks', null, h('div.wrap', null, h('h2', null, 'Now what? Three answers.'), three.map(t => h('article', null, h('h3', null, `“${t.said}”`), h('div', null, h('p', null, t.intro), h('a', { href: '#sample-' + t.id }, `See a sample of ${t.name}`)))),
+    h('p.also', null, h('b', null, 'More help: '), more.map((t, i) => [i ? ' and ' : '', h('a', { href: '#sample-' + t.id }, t.name)]), '.'))),
+  h('section.wrap.team', null, h('h2', null, 'A report tells you. Our team helps you do it.'), h('div', null, h('p.big', null, 'Ping Network manages YouTube channels every day. When you want a person, there is one.'),
+    h('ul', null, h('li', null, h('b', null, 'Talk it through. '), 'A paid one-to-one call on your report.'), h('li', null, h('b', null, 'Meet brands. '), 'Our brand team works on creator campaigns.'), h('li', null, h('b', null, 'Protect your work. '), 'Ping Shield checks the rights and files the removal requests.')))),
+  o && h('section.cost', null, h('div.wrap', null, h('h2', null, Object.keys(o.prices).length ? 'Start free. Pay only when you need more.' : 'Free every month'),
+    h('ul', null, three.map(t => h('li', null, h('b', null, t.id === 'audience' ? `${t.name}, one video` : t.id === 'pitch' ? `${t.name}, one brand` : t.name), h('span', null, o.free[t.id] ? `${o.free[t.id]} free a month` : 'No free runs'), h('span', null, o.prices[t.id] ? `then ${rupees(o.prices[t.id])} each` : '')))), h('div.row', null, go(), h('span', null, 'You can remove Ping\'s access to your channel at any time.')))),
+  h('section.wrap.data', null, h('h2', null, 'How your channel\'s data is handled'), h('ul', null,
+    h('li', null, h('b', null, 'View only'), 'Ping can read a connected channel\'s analytics. It can\'t upload, edit or delete anything.'),
+    h('li', null, h('b', null, 'You decide'), 'You approve access with Google, and can remove it at any time.'),
+    h('li', null, h('b', null, 'Reports don\'t pile up'), 'Saved reports are deleted automatically after a set time, 30 days unless an admin changes it.'),
+    h('li', null, h('b', null, 'What you download, Ping sees'), 'When you download a report, Ping Network gets a copy too. The page says so next to the button.'),
+    h('li', null, h('b', null, 'Failed runs are free'), 'A run that fails isn\'t counted.'))));
 }
 function home() {
-  const from = me.user && lift.take();
-  if (me.user && (!from || flown.get())) return desk(from?.side === 'team' && isCreator() && !me.user.viewing);
-  const captain = me.user || !flown.get() ? launchPad(from, wrong => desk(wrong)) : null;
-  show(captain ? captain.hero : welcome(), ...(me.user ? [] : [
-    h('section.tools', null, h('div.wrap', null, h('h2', null, 'What you give, what you get'), tools().map(t => h('article', null,
-      h('h3', null, t.name), h('dl', null, h('dt', null, 'You give'), h('dd', null, t.give)), h('dl', null, h('dt', null, 'You get'), h('dd', null, t.get)),
-      h('div.row', null, h('a.btn.small', { href: '#sample-' + t.id }, 'See sample')))))),
-    h('section.facts', null, h('div.wrap', null, h('h2', null, 'How channel data is handled'), h('ul', null,
-      h('li', null, h('b', null, 'View only'), 'Ping can read a connected channel\'s analytics. It can\'t upload, edit or delete anything.'),
-      h('li', null, h('b', null, 'The owner decides'), 'The owner approves access with Google, and can remove it at any time.'),
-      h('li', null, h('b', null, 'Reports don\'t pile up'), 'Saved reports are deleted automatically after a set time, 30 days unless an admin changes it.'),
-      h('li', null, h('b', null, 'What you download, Ping sees'), 'When a creator downloads a report, Ping Network gets a copy too. The page says so next to the button.'),
-      h('li', null, h('b', null, 'Failed runs are free'), 'Each person has a monthly limit per tool. A run that fails isn\'t counted.'))))]));
-  captain?.start();
+  if (!me.user) return landing();
+  if (!lift.take() || flown.get()) return desk();
+  const c = launchPad(desk);
+  show(c.hero); c.start();
 }
 
 /* ---------- tool pages ---------- */
@@ -543,7 +549,7 @@ async function toolPage(t) {
   const mine = ++poll;
   const [c, j] = await Promise.all([api('channels'), api('jobs?tool=' + t.id)]);
   if (mine !== poll) return;
-  show(head(t), h('div.wrap.body', null, h('div.split', null, h('div.stack', null, FORMS[t.id](c)),
+  show(head(t), h('div.wrap.body', null, h('div.split', null, h('div.stack', null, isCreator() && [h('h2', null, 'You\'ll know'), h('ul.know', null, t.know.map(x => h('li', null, x)))], FORMS[t.id](c)),
     h('aside.stack', null, h('h2', null, 'Your reports'), j.jobs.length ? h('ul.list', null, j.jobs.map(x => h('li', null, h('a', { href: '#job-' + x.id }, x.title || 'Report'), h('div.small.soft', null, when(x))))) : h('p.soft', null, 'Nothing yet. Your first report will show here.'),
       h('p.small.soft', null, `Reports are deleted after ${j.days} days. Download the ones you want to keep.`), h('a', { href: '#sample-' + t.id }, 'See a sample report'))))); 
 }
@@ -898,7 +904,7 @@ async function route() {
   poll++;
   const t = tool(id), s = id.startsWith('sample-') && tool(id.slice(7));
   frame(t?.id || s?.id || id);
-  document.title = `${(t || s)?.name || (id === 'admin' ? 'Admin' : 'Five tools for YouTube channels')} | PING Intel`;
+  document.title = `${(t || s)?.name || (id === 'admin' ? 'Admin' : 'Know what to do next on YouTube')} | PING Intel`;
   scrollTo(0, 0);
   document.body.scrollTop = 0;                     // the Streamlit version scrolls the body
   try {
