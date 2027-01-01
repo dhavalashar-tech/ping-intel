@@ -1,5 +1,6 @@
 {
  "kind": "pitch",
+ "white": false,
  "title": "Demo Kitchen (sample data) for Demo Cookware (sample)",
  "channel": {
   "title": "Demo Kitchen (sample data)",
@@ -64,7 +65,7 @@
   ],
   [
    "Top cities",
-   "Mumbai (28%), Delhi (23%), Pune (16%), Bengaluru (15%) of views from the top 25 cities."
+   "Mumbai (10%), Delhi (8%), Pune (6%), Bengaluru (5%) of all views, as far as YouTube names the city."
   ],
   [
    "Shorts vs long-form",
@@ -84,7 +85,7 @@
   ],
   [
    "What viewers say",
-   "Comments are 71% positive on long-form videos. Brand signals: Kadhai and tawa: viewers ask for links; Lunch boxes: asked under the dabba plan."
+   "Comments are 71% positive on long-form videos."
   ]
  ],
  "brand": "Demo Cookware (sample)",
@@ -118,6 +119,7 @@
    "Pressure cooker"
   ]
  },
+ "fit": null,
  "usp": {
   "usp": "The practical home cook for small kitchens: everyday Indian food that works with one stove, one pot and little time.",
   "strengths": [
@@ -362,5 +364,7 @@
  ],
  "notes": [],
  "checked": "",
+ "ads_known": true,
+ "plain_summary": false,
  "sample": true
 }

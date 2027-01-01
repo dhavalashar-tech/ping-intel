@@ -62,24 +62,22 @@ BRAND_REQUESTS = env("BRAND_REQUESTS") != "0"
 DEV_LOGIN = env("DEV_LOGIN") == "1" and urlsplit(BASE_URL).hostname in ("localhost", "127.0.0.1")
 
 TOOLS = {
-    "audience": "Audience Voice Notes",
+    "audience": "Comment Analyzer",
     "reupload": "Reupload Finder",
-    "matcher": "Suggested Feed Matcher",
-    "pitch": "PING Pitch",
-    "diagnosis": "Channel Diagnosis",
+    "matcher": "Suggested Video Optimizer",
+    "pitch": "Brand Pitch Kit",
+    "diagnosis": "Channel Audit",
 }
-# What creators see: the tools by what they are for.
-CREATOR_NAMES = {"diagnosis": "Channel Check-up", "audience": "What Viewers Want", "pitch": "My Media Kit", "reupload": "Find My Copies", "matcher": "Get Suggested"}
 # What a creator can buy, and what Razorpay's page calls it. The last two have no free runs.
 SOLD = {
-    "audience": "What Viewers Want: one video",
-    "audience_channel": "What Viewers Want: a channel's latest videos",
-    "diagnosis": "Channel Check-up: one report",
-    "pitch": "My Media Kit: one brand pitch",
-    "fit": "My Media Kit: one brand fit check",
-    "pitch_white": "My Media Kit: one report without Ping branding",
-    "matcher": "Get Suggested: one comparison",
-    "reupload": "Find My Copies: one scan",
+    "audience": "Comment Analyzer: one video",
+    "audience_channel": "Comment Analyzer: a channel's latest videos",
+    "diagnosis": "Channel Audit: one report",
+    "pitch": "Brand Pitch Kit: one brand",
+    "fit": "Brand Pitch Kit: one fit check",
+    "pitch_white": "Brand Pitch Kit: one report without Ping branding",
+    "matcher": "Suggested Video Optimizer: one comparison",
+    "reupload": "Reupload Finder: one scan",
 }
 PAID_ONLY = {"audience_channel": "audience", "pitch_white": "pitch"}
 PRICES = {t.strip(): int(p) for t, _, p in (x.partition("=") for x in env("RUN_PRICES", "audience=75,audience_channel=100,diagnosis=250,pitch=1000,pitch_white=1200,fit=100").split(","))
@@ -113,7 +111,7 @@ def key_status() -> list[dict]:
     g = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
     return [
         {"id": "google", "name": "Google sign-in", "ok": g, "needed": True, "vars": "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET",
-         "for": "Signing in, and connecting channels for Pitch and Diagnosis"},
+         "for": "Signing in, and connecting channels for Brand Pitch Kit and Channel Audit"},
         {"id": "encryption", "name": "Encryption key", "ok": bool(ENCRYPTION_KEY), "needed": True, "vars": "TOKEN_ENCRYPTION_KEY",
          "for": "Storing channel access safely"},
         {"id": "youtube", "name": "YouTube Data API", "ok": bool(env("YOUTUBE_API_KEY")), "needed": True, "vars": "YOUTUBE_API_KEY",
@@ -121,7 +119,7 @@ def key_status() -> list[dict]:
         {"id": "anthropic", "name": "Claude AI", "ok": bool(env("ANTHROPIC_API_KEY")), "needed": True, "vars": "ANTHROPIC_API_KEY",
          "for": "Written analysis in every tool"},
         {"id": "gemini", "name": "Gemini", "ok": bool(env("GEMINI_API_KEY")), "needed": False, "vars": "GEMINI_API_KEY",
-         "for": "Backup transcripts in Reupload Finder, second opinion in Feed Matcher"},
+         "for": "Backup transcripts in Reupload Finder, second opinion in Suggested Video Optimizer"},
         {"id": "transcripts", "name": "Transcript service", "ok": bool(env("YT_TRANSCRIPT_IO_TOKEN")), "needed": False,
          "vars": "YT_TRANSCRIPT_IO_TOKEN", "for": "Backup transcripts when YouTube blocks the server"},
         {"id": "drive", "name": "Google Drive copies", "ok": bool(env("DRIVE_COPY_URL") and env("DRIVE_COPY_KEY")), "needed": False,

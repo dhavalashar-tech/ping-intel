@@ -315,7 +315,7 @@ def _bullets(pdf, title, items):
 def _voice(pdf, v, label="", pitch=False):
     if pdf.get_y() > (150 if _DIAG else 60):
         pdf.add_page()
-    _section(pdf, "Audience Voice: what viewers are saying" + (f" ({label})" if label else ""))
+    _section(pdf, "What viewers are saying" + (f" ({label})" if label else ""))
     st = v.get("stats", {})
     pdf.set_font("Noto", size=8)
     pdf.set_text_color(*GREY)
@@ -2169,7 +2169,7 @@ def build_pdf(data, start, end, prepared_by="Ping Network", voice=None, sections
     pdf.set_xy(15, 10)
     pdf.set_font("Noto", "B", 9)
     pdf.set_text_color(*DEEP)
-    pdf.cell(0, 5, ("" if white else "PING NETWORK  ·  ") + ("BRAND PITCH" if pitch else "CHANNEL DIAGNOSIS"),
+    pdf.cell(0, 5, ("" if white else "PING NETWORK  ·  ") + ("BRAND PITCH KIT" if pitch else "CHANNEL AUDIT"),
              new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Noto", "B", 20)
     pdf.set_text_color(255, 255, 255)

@@ -602,7 +602,7 @@ def test_brief_10_pdf_blocks_and_headings_stay_whole():
         whole = "\n".join(pages)
         assert all(h in whole for h in heads) and whole.index(heads[0]) < whole.index(heads[1]) < whole.index(heads[2])                      # what to do comes before the evidence
         for p in pages:
-            body = [x for x in p.splitlines() if x.strip() and "Ping Audience Voice" not in x and "Audience Voice report" not in x and "Page " not in x and "mcn.pingnetwork.in" not in x]
+            body = [x for x in p.splitlines() if x.strip() and "Ping Network Creator Suite" not in x and "Comment Analyzer report" not in x and "Page " not in x and "mcn.pingnetwork.in" not in x]
             assert body and not any(body[-1].strip() == h for h in heads), body[-1]
         assert "Each bar is the share of the 26 counted comments" in " ".join(whole.split())
     from yt_feedback import counted_pdf, pdf_report

@@ -24,7 +24,7 @@ EMAIL = "demo@pingnetwork.in"
 # Streamlit turns scrolling off for the embedded page itself, so its body does the scrolling instead.
 SCROLL = "<style>html{height:100%;overflow:hidden}body{height:100vh;height:100dvh;overflow:hidden auto;-webkit-overflow-scrolling:touch}</style>"
 
-st.set_page_config(page_title="PING Intel", page_icon=str(REPO / "web/static/ping-logo.png"), layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Ping Network Creator Suite", page_icon=str(REPO / "web/static/ping-logo.png"), layout="wide", initial_sidebar_state="collapsed")
 st.html("""<style>
 [data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stDecoration"],[data-testid="stStatusWidget"],footer{display:none!important}
 .stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:#fff!important;overflow:hidden!important}
@@ -51,7 +51,7 @@ def password() -> str:
     return secret("DEMO_PASSWORD") or secret("suite", "team_password")
 
 
-@st.cache_resource(show_spinner="Opening PING Intel")
+@st.cache_resource(show_spinner="Opening Ping Network Creator Suite")
 def start(origin: str):
     """Once per server start. Takes the same Secrets as the existing suite, so they can be copied across."""
     data = tempfile.mkdtemp(prefix="ping-intel-")

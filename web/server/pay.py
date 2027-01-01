@@ -54,7 +54,7 @@ def start(u: dict, tool: str) -> dict:
     ref = "pi_" + secrets.token_hex(12)
     d = call("POST", "payment_links", {
         "amount": price * 100, "currency": "INR", "accept_partial": False, "reference_id": ref, "expire_by": int(time.time()) + OPEN_FOR,
-        "description": f"PING Intel, {S.SOLD[tool]}", "customer": {"name": (u.get("name") or "")[:50] or "Creator", "email": u["email"]},
+        "description": f"Ping Network Creator Suite, {S.SOLD[tool]}", "customer": {"name": (u.get("name") or "")[:50] or "Creator", "email": u["email"]},
         "notify": {"sms": False, "email": False}, "reminder_enable": False, "notes": {"tool": tool}})
     if not str(d.get("short_url", "")).startswith("https://"):
         raise ToolError("Razorpay didn't send a payment page. Please try again.")

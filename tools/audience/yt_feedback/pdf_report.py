@@ -26,7 +26,7 @@ FONTS = Path(__file__).resolve().parent / "fonts"
 LOGO = Path(os.getenv("PING_LOGO", Path(__file__).resolve().parent / "assets" / "ping-logo.png"))
 WEBSITE_URL = os.getenv("PING_WEBSITE_URL", "https://mcn.pingnetwork.in/")
 CONTACT_URL = os.getenv("PING_CONTACT_URL", "https://mcn.pingnetwork.in/contact/")
-BRAND = "Ping Audience Voice"
+BRAND = "Ping Network Creator Suite"
 CTA_LABEL = "Join the network"
 KAACHING_URL = os.getenv("PING_KAACHING_URL", "https://kaaching.pingnetwork.in/")
 
@@ -175,7 +175,7 @@ class _PDF(design.Look, FPDF):
         self.set_font("body", "", 7.5)
         self.set_text_color(*MUTED)
         self.set_xy(self.l_margin + lw + 6, top)
-        self.cell(self.cw - lw - 6, 5.5, _short(f"Audience Voice report  ·  {self.video_title}", 95), align="R")
+        self.cell(self.cw - lw - 6, 5.5, _short(f"Comment Analyzer report  ·  {self.video_title}", 95), align="R")
         self.set_draw_color(*LINE)
         self.set_line_width(0.2)
         self.line(self.l_margin, top + 8, self.w - self.r_margin, top + 8)
@@ -328,7 +328,7 @@ def _cover(pdf: _PDF, video: dict, title: str):
     pdf.set_xy(lm, 31)
     pdf.set_font("body", "B", 8.5)
     pdf.set_text_color(*DEEP)
-    pdf.cell(0, 5, "AUDIENCE VOICE REPORT", new_x="LMARGIN", new_y="NEXT", align="L")
+    pdf.cell(0, 5, "COMMENT ANALYZER REPORT", new_x="LMARGIN", new_y="NEXT", align="L")
     pdf.ln(1.5)
     pdf.set_font("body", "B", 18)
     pdf.set_text_color(255, 255, 255)
@@ -390,8 +390,8 @@ def render_pdf(video: dict, report: FeedbackReport, lookup: dict[str, Comment], 
         from . import counted_pdf
         return counted_pdf.render(video, report, lookup)
     pdf = _PDF(title)
-    pdf.set_title(f"Audience Voice report: {title}")
-    pdf.set_author("Ping Audience Voice")
+    pdf.set_title(f"Comment Analyzer report: {title}")
+    pdf.set_author("Ping Network Creator Suite")
     pdf.add_page()
 
     _cover(pdf, video, title)

@@ -206,6 +206,10 @@
     3
    ],
    [
+    "gravy",
+    3
+   ],
+   [
     "restaurant",
     3
    ],
@@ -214,15 +218,11 @@
     3
    ],
    [
-    "gravy",
-    3
-   ],
-   [
-    "dhaba",
+    "murgh",
     1
    ],
    [
-    "murgh",
+    "dhaba",
     1
    ],
    [
@@ -230,11 +230,7 @@
     1
    ],
    [
-    "garlic",
-    1
-   ],
-   [
-    "every",
+    "soft",
     1
    ],
    [
@@ -242,11 +238,7 @@
     1
    ],
    [
-    "soft",
-    1
-   ],
-   [
-    "tawa",
+    "garlic",
     1
    ],
    [
@@ -254,11 +246,19 @@
     1
    ],
    [
+    "tawa",
+    1
+   ],
+   [
+    "every",
+    1
+   ],
+   [
     "cashew",
     1
    ],
    [
-    "curries",
+    "base",
     1
    ]
   ]
@@ -281,7 +281,7 @@
    "score": 8.2
   },
   {
-   "term": "cashew gravy",
+   "term": "cashew",
    "in_target": "yes",
    "neighbours_using_%": 100,
    "score": 8.2
@@ -293,19 +293,19 @@
    "score": 8.2
   },
   {
-   "term": "cashew",
-   "in_target": "yes",
-   "neighbours_using_%": 100,
-   "score": 8.2
-  },
-  {
    "term": "style",
    "in_target": "yes",
    "neighbours_using_%": 100,
    "score": 8.2
   },
   {
-   "term": "kasuri",
+   "term": "cashew gravy",
+   "in_target": "yes",
+   "neighbours_using_%": 100,
+   "score": 8.2
+  },
+  {
+   "term": "kasuri methi",
    "in_target": "yes",
    "neighbours_using_%": 100,
    "score": 7.9
@@ -317,7 +317,7 @@
    "score": 7.9
   },
   {
-   "term": "kasuri methi",
+   "term": "kasuri",
    "in_target": "yes",
    "neighbours_using_%": 100,
    "score": 7.9
@@ -335,13 +335,7 @@
    "score": 7.6
   },
   {
-   "term": "marinade tips",
-   "in_target": "",
-   "neighbours_using_%": 100,
-   "score": 5.0
-  },
-  {
-   "term": "tips",
+   "term": "serve",
    "in_target": "",
    "neighbours_using_%": 100,
    "score": 5.0
@@ -359,13 +353,13 @@
    "score": 5.0
   },
   {
-   "term": "tips marinade",
+   "term": "tips",
    "in_target": "",
    "neighbours_using_%": 100,
    "score": 5.0
   },
   {
-   "term": "gravy serve",
+   "term": "tips marinade",
    "in_target": "",
    "neighbours_using_%": 100,
    "score": 5.0
@@ -377,7 +371,13 @@
    "score": 5.0
   },
   {
-   "term": "serve",
+   "term": "marinade tips",
+   "in_target": "",
+   "neighbours_using_%": 100,
+   "score": 5.0
+  },
+  {
+   "term": "gravy serve",
    "in_target": "",
    "neighbours_using_%": 100,
    "score": 5.0
@@ -413,7 +413,7 @@
    "score": 3.23
   },
   {
-   "term": "garlic",
+   "term": "garlic naan",
    "in_target": "yes",
    "neighbours_using_%": 12,
    "score": 3.23
@@ -427,15 +427,15 @@
   "tomato"
  ],
  "viewer_words": [
-  "charcoal",
-  "restaurant",
-  "charcoal cashew",
-  "cashew",
   "restaurant naan",
+  "cashew",
+  "restaurant",
+  "charcoal",
   "smoky",
   "naan",
   "cashew restaurant",
-  "smoky charcoal"
+  "smoky charcoal",
+  "charcoal cashew"
  ],
  "said": {
   "ours": {

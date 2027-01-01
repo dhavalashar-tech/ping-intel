@@ -42,7 +42,7 @@ async def lifespan(_: FastAPI):
     stop.set()
 
 
-app = FastAPI(title="PING Intel", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Ping Network Creator Suite", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 STATIC = S.WEB / "static"
 
 CSP = ("default-src 'self'; media-src 'self' blob:; img-src 'self' data: https://i.ytimg.com https://*.ggpht.com https://*.googleusercontent.com; "
@@ -224,7 +224,7 @@ def run(u: dict, tool: str, title: str, fn, quota: str = "") -> dict:
     except store.LimitReached:
         if u["role"] == "creator" and pay.sells(quota):
             raise HTTPException(429, f"This needs a paid run (₹{S.PRICES[quota]:,}). Open the tool's page to buy one.")
-        raise HTTPException(429, f"You've used all your {S.QUOTAS[quota] if staff(u) else S.CREATOR_NAMES.get(quota, S.QUOTAS[quota])}{'' if quota in ('ranks', 'fit') else ' runs'} for this month. They reset on the 1st. "
+        raise HTTPException(429, f"You've used all your {S.QUOTAS[quota]}{'' if quota in ('ranks', 'fit') else ' runs'} for this month. They reset on the 1st. "
                                  "Need more? Write to partner.support@pingnetwork.in.")
 
 

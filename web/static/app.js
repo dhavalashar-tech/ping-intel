@@ -1,4 +1,4 @@
-/* PING Intel front end. Plain JavaScript, no build step. All text from YouTube, AI or people goes in as text, never as HTML. */
+/* Ping Network Creator Suite front end. Plain JavaScript, no build step. All text from YouTube, AI or people goes in as text, never as HTML. */
 'use strict';
 const PREVIEW = window.PREVIEW || null;            // set only in the shareable preview, which has no server
 const STAGE = window.STAGE || null;                // set only inside the Streamlit version, which passes requests along
@@ -71,12 +71,12 @@ function select(name, options, value) { return h('select', { name }, options.map
 const left = q => { const u = me.user && me.usage[q]; return !u || u.limit == null ? null : Math.max(0, u.limit - u.used) + (me.paid?.[q] || 0); };
 const leftText = (q, what = '') => me.paid?.[q] ? `${left(q)}${left(q) === 1 ? what.replace(/s$/, '') : what} left` : left(q) ? `${left(q)} of ${me.usage[q].limit}${what} left` : what ? `No${me.prices?.[q] ? ' free' : ''}${what} left` : `Used up, resets on ${me.resets}`;
 const SUPPORT = 'partner.support@pingnetwork.in';
-const talk = (what, cls = 'btn.small') => h('a.' + cls, { href: `mailto:${SUPPORT}?subject=${encodeURIComponent('I need more runs on PING Intel')}&body=${encodeURIComponent(`Hi Ping team,\n\nI've used all my ${what} runs for ${me.month} and would like to do more. Please contact me.\n\nMy channel: \nMy phone number: \n`)}` }, 'Talk to Ping');
+const talk = (what, cls = 'btn.small') => h('a.' + cls, { href: `mailto:${SUPPORT}?subject=${encodeURIComponent('I need more runs on Creator Suite')}&body=${encodeURIComponent(`Hi Ping team,\n\nI've used all my ${what} runs for ${me.month} and would like to do more. Please contact me.\n\nMy channel: \nMy phone number: \n`)}` }, 'Talk to Ping');
 /* What a creator can buy. `free` says what the free allowance was, `line` says what one payment gives. */
 const BUY = {
   audience: { free: n => n === 1 ? 'video' : n + ' videos', line: 'Read one more video\'s comments' },
   audience_channel: { line: 'Read the comments on your latest 20 videos in one report' },
-  diagnosis: { free: n => n === 1 ? 'check-up' : n + ' check-ups', line: 'Run one more check-up' },
+  diagnosis: { free: n => n === 1 ? 'audit' : n + ' audits', line: 'Run one more audit' },
   pitch: { free: n => n === 1 ? 'brand pitch' : n + ' brand pitches', line: 'Make one more brand pitch' },
   pitch_white: { line: 'Make one report without Ping\'s name or logo' },
   fit: { free: n => n === 1 ? 'fit check' : n + ' fit checks', line: 'Check one more brand' },
@@ -101,7 +101,7 @@ function buy(q) {
     const r = await api('pay', 'POST', { tool: q });
     if (r.paid) return void await arrived(r);
     waiting(r.url);
-  }, 'btn.go')), h('p.small.soft', null, 'You pay on Razorpay\'s page. Your card and UPI details never reach PING Intel.')].filter(Boolean));
+  }, 'btn.go')), h('p.small.soft', null, 'You pay on Razorpay\'s page. Your card and UPI details never reach Ping.')].filter(Boolean));
   return box;
 }
 function usedUp(q) {
@@ -135,29 +135,29 @@ const ICON = {
   reupload: '<path d="M13 13h21v18H13z"/><path d="M8 26H6V8h21v2"/><path d="M20 18l7 4-7 4z"/><circle class="dot" cx="34" cy="13" r="3.4"/>',
 };
 const TEAM_TOOLS = [
-  { id: 'pitch', name: 'PING Pitch', short: 'Pitch', line: 'Show a brand why this channel fits', intro: 'A brand-ready report from the channel\'s own YouTube Analytics, with an honest fit check for the brand you name.',
+  { id: 'pitch', name: 'Brand Pitch Kit', short: 'Brand Pitch Kit', line: 'Show a brand why this channel fits', intro: 'A brand-ready report from the channel\'s own YouTube Analytics, with an honest fit check for the brand you name.',
     give: 'A connected channel and the brand\'s name', get: 'A PDF media kit with audience, best content and a clear fit verdict' },
-  { id: 'diagnosis', name: 'Channel Diagnosis', short: 'Diagnosis', line: 'See what works and what to fix', intro: 'A full check-up of one channel: what works, what needs fixing, and what to do first.',
+  { id: 'diagnosis', name: 'Channel Audit', short: 'Channel Audit', line: 'See what works and what to fix', intro: 'A full audit of one channel: what works, what needs fixing, and what to do first.',
     give: 'A connected channel and a date range', get: 'A PDF with the summary, action points, trends and who is watching' },
-  { id: 'audience', name: 'Audience Voice Notes', short: 'Audience Notes', line: 'Hear what viewers really say', intro: 'Reads the comments and tells you what viewers ask for, love and complain about.',
+  { id: 'audience', name: 'Comment Analyzer', short: 'Comment Analyzer', line: 'Hear what viewers really say', intro: 'Reads the comments and tells you what viewers ask for, love and complain about.',
     give: 'Any public video link, or a connected channel', get: 'Mood, main topics, questions, requests and next video ideas, with a PDF' },
-  { id: 'matcher', name: 'Suggested Feed Matcher', short: 'Feed Matcher', line: 'Get suggested next to big videos', intro: 'Compares your video with one you want to appear next to, and says what to change.',
+  { id: 'matcher', name: 'Suggested Video Optimizer', short: 'Video Optimizer', line: 'Get suggested next to big videos', intro: 'Compares your video with one you want to appear next to, and says what to change.',
     give: 'Your video and the target video', get: 'Titles, tags, description and thumbnail changes, plus search rank checks' },
   { id: 'reupload', name: 'Reupload Finder', short: 'Reupload Finder', line: 'Find copies and act on them', intro: 'Finds likely copies of a video by words, thumbnail and details. You review each one and send the real copies to Ping Shield.',
     give: 'The original video link', get: 'A ranked list of likely copies, the copied minutes, and a case for Ping Shield' },
 ];
 /* What a creator, or someone not signed in, sees. `said` is the question they come with, `know` is what the report answers.
-   The first three are the way through: fix the channel, listen to the viewers, then go to brands with proof. */
+   The first asks the least of a creator: one video link, no access to the channel. */
 const MINE = {
-  diagnosis: { name: 'Channel Check-up', short: 'Check-up', said: 'What should I fix on my channel?', line: 'See what works, and what to do first', intro: 'YouTube Studio shows you graphs. We read them for you and say what to do.',
-    know: ['What\'s working, so you can repeat it', 'Where you lose viewers, and what to change', 'What to do first, in order'], give: 'Your connected channel and a date range' },
-  audience: { name: 'What Viewers Want', short: 'What Viewers Want', said: 'What is my audience telling me?', line: 'We read the comments you have no time for', intro: 'We read the comments and tell you what your viewers ask for, love and complain about.',
+  audience: { said: 'What do my viewers want?', line: 'We read the comments you have no time for', intro: 'We read the comments and tell you what your viewers ask for, love and complain about.',
     know: ['What viewers ask for again and again', 'What confused them or went wrong', 'Video ideas, with the comments behind them'], give: 'Any public video link, or your connected channel' },
-  pitch: { name: 'My Media Kit', short: 'My Media Kit', said: 'How do I get brands?', line: 'Send them proof, not just a message', intro: 'A brand-ready report about your channel, with your own YouTube numbers. Name a brand and check the fit first.',
+  diagnosis: { said: 'Why am I not growing?', line: 'See what works, and what to do first', intro: 'YouTube Studio shows you graphs. We read them for you and say what to do.',
+    know: ['What\'s working, so you can repeat it', 'Where you lose viewers, and what to change', 'What to do first, in order'], give: 'Your connected channel and a date range' },
+  pitch: { said: 'How do I get brands?', line: 'Send them proof, not just a message', intro: 'A brand-ready report about your channel, with your own YouTube numbers. Name a brand and check the fit first.',
     know: ['Who watches you, and where they live', 'If you really fit the brand you want', 'Which of your videos to show that brand'], give: 'Your connected channel, and a brand if you have one in mind', get: 'A PDF to send to brands, with your audience, best content and a clear fit verdict' },
-  reupload: { name: 'Find My Copies', short: 'Find My Copies', said: 'Is someone copying my video?', line: 'Find the copies and send them to Ping Shield', intro: 'Finds likely copies of your video. You watch each one and send the real copies to Ping Shield.',
+  reupload: { said: 'Is someone copying me?', line: 'Find the copies and send them to Ping Shield', intro: 'Finds likely copies of your video. You watch each one and send the real copies to Ping Shield.',
     know: ['Which videos look like copies of yours', 'Which part of your video they used', 'Which ones to send for removal'], more: true },
-  matcher: { name: 'Get Suggested', short: 'Get Suggested', said: 'How do I show up next to bigger videos?', line: 'Compare your video with the one you want to sit next to', intro: 'Compares your video with a bigger one, and says what to change. YouTube decides what it suggests.',
+  matcher: { said: 'How do I get suggested?', line: 'Compare your video with the one you want to sit next to', intro: 'Compares your video with a bigger one, and says what to change. YouTube decides what it suggests.',
     know: ['If you already show up next to it', 'What it covers that your video misses', 'Titles, tags and a description to try'], more: true },
 };
 const isCreator = () => me.user?.role === 'creator';
@@ -177,7 +177,7 @@ function signIn(cls = 'btn.go', side = '') {
   if (PREVIEW) return h('span.tag', null, 'Preview');
   if (STAGE) return h('a.' + cls, { href: '#signin' }, 'Sign in');
   if (me.dev && !me.google) return act('Developer sign-in', async () => { lift.set(side); await api('dev-login', 'POST'); await load(); route(); }, cls);
-  return me.google ? h('a.' + cls, { href: `${ROOT}/oauth/login`, onclick: () => lift.set(side) }, 'Sign in with Google') : h('span.tag.mid', null, 'Sign-in not set up yet');
+  return me.google ? h('a.' + cls, { href: `${ROOT}/oauth/login`, onclick: () => lift.set(side) }, cls.includes('small') ? 'Sign in' : 'Sign in with Google') : h('span.tag.mid', null, 'Sign-in not set up yet');
 }
 const back = t => h('a.btn.back', { href: t ? '#' + t.id : '#home' }, t ? `Back to ${t.short}` : me.user ? 'Back to your tools' : 'Back to the home page');
 function head(t, extra) {
@@ -238,11 +238,12 @@ const rings = () => svg('rings', '0 0 300 300', RINGS);
 const hello = () => greeting().replace(/ (.)/, x => x.toLowerCase());
 /** What each tool asks first, on the home page. */
 const ASK = {
-  pitch: () => isCreator() ? 'Which brand do you want to win?' : 'Which channel, for which brand?', diagnosis: () => isCreator() ? 'How healthy is your channel?' : 'Which channel needs a check-up?',
+  pitch: () => isCreator() ? 'Which brand do you want to win?' : 'Which channel, for which brand?', diagnosis: () => isCreator() ? 'How healthy is your channel?' : 'Which channel needs an audit?',
   audience: () => 'What should we listen to?', matcher: () => 'Which video do you want to sit next to?', reupload: () => 'Which video might be copied?' };
 const leftShort = id => left(id) == null ? '' : left(id) ? `${left(id)} left` : me.prices?.[id] ? rupees(me.prices[id]) : 'Used up';
 const when = x => `${new Date(x.created * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}${x.status === 'done' ? '' : x.status === 'failed' ? ', didn\'t finish' : ', running'}`;
 let picked = '', quick = false;                    // the tool open on the home page, and whether a form is being shown there
+const callButton = () => h('a.btn', { href: `mailto:${SUPPORT}?subject=${encodeURIComponent('I want to talk about my channel')}&body=${encodeURIComponent('Hi Ping team,\n\nI would like a one-to-one call about my channel. Please tell me the price and the times you have.\n\nMy channel: \nWhat I need help with: \nMy phone number: \n')}` }, 'Ask for a call');
 /** The signed-in home: the five tools first. On a wide screen the chosen tool's own form opens beside them. */
 function desk() {
   const all = tools(), own = isCreator(), box = h('section.start', { 'aria-live': 'polite' }), list = h('div.pick', { role: 'group', 'aria-label': 'Tools' }), recent = h('section.recent');
@@ -266,42 +267,86 @@ function desk() {
   show(h('div.wrap.desk' + (own ? '.mine' : ''), null,
     own ? h('div', null, h('p.hey', null, `${hello()}, Captain`), h('h1', null, 'What do you want to know?')) : h('h1', null, `${hello()}, Captain. `, h('span', null, 'What\'s first today?')),
     h('div.bench', null, list, box),
-    own && h('div.human', null, h('div', null, h('b', null, 'Want a person to help?'), h('p', null, 'Ping\'s team can go through your report with you, one to one. This is a paid call.')), h('a.btn', { href: `mailto:${SUPPORT}?subject=${encodeURIComponent('I want to talk about my channel')}&body=${encodeURIComponent('Hi Ping team,\n\nI would like a one-to-one call about my channel. Please tell me the price and the times you have.\n\nMy channel: \nWhat I need help with: \nMy phone number: \n')}` }, 'Ask for a call')),
-    left('diagnosis') != null && h('p.soft.runs', null, `Your runs reset on ${me.resets}.`, own && all.some(t => left(t.id) === 0) && [' Need more? ', talk('PING Intel', 'talk')]),
+    own && h('div.human', null, h('div', null, h('b', null, 'Want a person to help?'), h('p', null, 'Ping\'s team can go through your report with you, one to one. This is a paid call.')), callButton()),
+    left('diagnosis') != null && h('p.soft.runs', null, `Your runs reset on ${me.resets}.`, own && all.some(t => left(t.id) === 0) && [' Need more? ', talk('Creator Suite', 'talk')]),
     recent, h('p.small.again', null, h('button.link', { type: 'button', onclick: () => { const c = launchPad(desk); show(c.hero); c.start(); } }, 'Watch the launch again'))));
   const mine = poll;
   if (!narrow900.matches) open(picked && tool(picked) ? picked : all[0].id).catch(e => toast(e.message));
   api('jobs').then(j => { if (mine !== poll || !j.jobs.length) return; recent.replaceChildren(h('h2', null, 'Your recent reports'), h('ul', null, j.jobs.slice(0, 6).map(x => h('li', null, h('a', { href: '#job-' + x.id }, x.title || 'Report'), h('div.small.soft', null, `${tool(x.tool)?.name || ''}, ${when(x)}`))))); }).catch(() => { });
 }
+/** What someone typed on the public home page, kept through Google's sign-in so the right tool opens with it filled in. It never starts a run by itself. */
+const wish = { set(id, text) { try { sessionStorage.setItem('ping-wish', JSON.stringify({ id, text, at: Date.now() })); } catch { } },
+  get() { try { const v = JSON.parse(sessionStorage.getItem('ping-wish')); return v && Date.now() - v.at < 30 * 60e3 && tool(v.id) ? v : null; } catch { return null; } }, clear() { try { sessionStorage.removeItem('ping-wish'); } catch { } } };
+function fillWish(id) {
+  const w = wish.get(), box = w?.id === id && main.querySelector(`input[name="${{ audience: 'url', reupload: 'url', matcher: 'ours', pitch: 'brand' }[id]}"]`);
+  if (w && w.id !== id) wish.clear();
+  if (box) { box.value = w.text; wish.clear(); }
+}
+async function enter() {
+  lift.set('');
+  if (PREVIEW) return toast('This is only a preview, so there is no sign-in.');
+  if (STAGE) return ways.google ? api('stage-google', 'POST') : void (location.hash = 'signin');
+  if (me.google) return void (location.href = `${ROOT}/oauth/login`);
+  if (me.dev) { await api('dev-login', 'POST'); await load(); return route(); }
+  toast('Sign-in isn\'t set up yet.');
+}
+/* The home page's example stories. Invented, and the page says so. `hot` lines are the ones the story is about: the headline's numbers must match them. */
+const STORY = {
+  audience: { label: 'Paste the link of one of your videos', place: 'YouTube video link', note: n => `${n} ${n === 1 ? 'video' : 'videos'} free every month. We don't need access to your channel for this.`, head: '12 comments on one cake video. 5 people asked the same thing.',
+    chips: [['Looks so soft!'], ['Oven nahi hai, kadhai mein banega?', 1], ['Tried it today, kids loved it'], ['Background music is too loud'], ['Can I make this without an oven?', 1], ['Please show this in a pressure cooker', 1], ['How much sugar?'], ['Nice recipe didi'], ['Hostel mein oven kahan se laaun?', 1], ['First time mine didn\'t sink'], ['No oven version please!', 1], ['Which brand of cocoa is this?']],
+    so: 'So the next video is', todo: 'The same cake, without an oven', why: 'You didn\'t need a new idea. You needed someone to read the comments.' },
+  diagnosis: { label: 'We need your channel\'s own numbers for this', note: n => `${n} ${n === 1 ? 'audit' : 'audits'} free every month. After you sign in, you connect your channel. We can only view it. We can't post, edit or delete.`, head: '4 videos in one month. One kept people watching twice as long.',
+    rows: [['Dal makhani, slow cooked', '52% watched', 1], ['Paneer in 10 minutes', '24% watched'], ['My kitchen tour', '17% watched'], ['Your questions answered', '16% watched']],
+    so: 'So this week', todo: 'Make one more slow-cooked dish', why: 'The channel wasn\'t failing. One kind of video was working, and it was hidden among the others.' },
+  pitch: { label: 'Type the brand you want to work with', place: 'Brand name', note: n => `${n} ${n === 1 ? 'kit' : 'kits'} free every month. After you sign in, you connect your channel, because brands want real numbers.`, head: 'You want a masala brand. Here is what they will ask you.',
+    rows: [['Do your viewers live where we sell?', '81% in India', 1], ['Do you make what we sell?', '9 of your last 10 videos', 1], ['Do they come back to you?', '19% subscribers']],
+    so: 'So in your message to them', todo: 'Lead with your viewers and your recipes', why: 'Two strong answers and one weak one. It\'s better you know that before the brand asks.' },
+  reupload: { label: 'Paste the link of your original video', place: 'YouTube video link', note: n => `${n} ${n === 1 ? 'scan' : 'scans'} free every month. We don't need access to your channel for this.`, head: '4 videos look like yours. 2 of them are copies.',
+    rows: [['Same video, new title', '8 min copied', 1], ['Cut into a Short', '40 sec copied', 1], ['Same recipe, own video', 'Not a copy'], ['Same words in the title', 'Not a copy']],
+    so: 'So today', todo: 'Send those two to Ping Shield', why: 'You watch each one and decide. Ping Shield checks the rights and files the removal requests.' },
+  matcher: { label: 'Paste your video. Next, you add the bigger video you want to sit next to.', place: 'Your YouTube video link', note: n => `${n} ${n === 1 ? 'comparison' : 'comparisons'} free every month. YouTube decides what it suggests. We show you what to improve.`, head: 'Your video and a bigger one. Viewers find 2 things only there.',
+    rows: [['How to store it for a week', 'Only in theirs', 1], ['What to do if it splits', 'Only in theirs', 1], ['Full list of ingredients', 'In both'], ['Step by step cooking', 'In both']],
+    so: 'So in your next version', todo: 'Show how to store it, and how to save it', why: 'Then your title and description can say so too.' },
+};
 /** The public home page. What is free and what it costs comes from the server, never from this file. */
 function landing() {
-  const three = tools().filter(t => !t.more), more = tools().filter(t => t.more), o = me.offer, first = h('ol'), free = o?.free.diagnosis > 0;
-  const go = () => PREVIEW ? signIn() : STAGE && ways.google ? act(free && o.open ? 'Check my channel free' : 'Check my channel', () => { lift.set(''); return api('stage-google', 'POST'); }, 'btn.go')
-    : STAGE || !me.google ? signIn('btn.go') : h('a.btn.go', { href: `${ROOT}/oauth/login`, onclick: () => lift.set('') }, free && o.open ? 'Check my channel free' : 'Check my channel');
-  const invited = o && !o.open && h('p.small', null, `PING Intel is open to invited creators for now. Want to join? Write to ${SUPPORT}.`);
-  (PREVIEW ? Promise.resolve(PREVIEW.samples.diagnosis) : fetch(`${ROOT}/samples/diagnosis.json`).then(r => r.json())).then(d => first.append(...d.takeaways.next_actions.slice(0, 3).map(x => h('li', null, h('span', null, x.text))))).catch(() => first.closest('figure')?.remove());
-  show(h('section.wrap.lede', null, h('div', null, h('h1', null, 'You make the videos. We tell you what\'s next.'),
-      h('p', null, 'What to fix on your channel, what your viewers are asking for, and how to win brands.'),
-      h('div.row', null, go(), h('a.btn', { href: '#sample-diagnosis' }, 'See a sample report')),
-      h('p.small', null, 'From Ping Network, a YouTube Certified MCN. We only view your data. We can\'t post, edit or delete.'), invited),
-    h('figure', null, h('div', null, h('p', null, 'Channel Check-up for Demo Kitchen'), h('h2', null, 'Do these first'), first), h('figcaption', null, 'From the sample report. The channel and its numbers are invented.'))),
-  h('section.asks', null, h('div.wrap', null, h('h2', null, 'Now what? Three answers.'), three.map(t => h('article', null, h('h3', null, `“${t.said}”`), h('div', null, h('p', null, t.intro), h('a', { href: '#sample-' + t.id }, `See a sample of ${t.name}`)))),
-    h('p.also', null, h('b', null, 'More help: '), more.map((t, i) => [i ? ' and ' : '', h('a', { href: '#sample-' + t.id }, t.name)]), '.'))),
-  h('section.wrap.team', null, h('h2', null, 'A report tells you. Our team helps you do it.'), h('div', null, h('p.big', null, 'Ping Network manages YouTube channels every day. When you want a person, there is one.'),
-    h('ul', null, h('li', null, h('b', null, 'Talk it through. '), 'A paid one-to-one call on your report.'), h('li', null, h('b', null, 'Meet brands. '), 'Our brand team works on creator campaigns.'), h('li', null, h('b', null, 'Protect your work. '), 'Ping Shield checks the rights and files the removal requests.')))),
-  o && h('section.cost', null, h('div.wrap', null, h('h2', null, Object.keys(o.prices).length ? 'Start free. Pay only when you need more.' : 'Free every month'),
-    h('ul', null, three.map(t => h('li', null, h('b', null, t.id === 'audience' ? `${t.name}, one video` : t.id === 'pitch' ? `${t.name}, one brand` : t.name), h('span', null, o.free[t.id] ? `${o.free[t.id]} free a month` : 'No free runs'), h('span', null, o.prices[t.id] ? `then ${rupees(o.prices[t.id])} each` : '')))), h('div.row', null, go(), h('span', null, 'You can remove Ping\'s access to your channel at any time.')))),
-  h('section.wrap.data', null, h('h2', null, 'How your channel\'s data is handled'), h('ul', null,
-    h('li', null, h('b', null, 'View only'), 'Ping can read a connected channel\'s analytics. It can\'t upload, edit or delete anything.'),
-    h('li', null, h('b', null, 'You decide'), 'You approve access with Google, and can remove it at any time.'),
-    h('li', null, h('b', null, 'Reports don\'t pile up'), 'Saved reports are deleted automatically after a set time, 30 days unless an admin changes it.'),
-    h('li', null, h('b', null, 'What you download, Ping sees'), 'When you download a report, Ping Network gets a copy too. The page says so next to the button.'),
-    h('li', null, h('b', null, 'Failed runs are free'), 'A run that fails isn\'t counted.'))));
+  const all = tools(), o = me.offer, box = h('div.ask', { 'aria-live': 'polite' }), story = h('div.wrap'), pick = h('div.qs', { role: 'group', 'aria-label': 'What\'s on your mind?' });
+  const invited = o && !o.open && `Creator Suite is open to invited creators for now. Want to join? Write to ${SUPPORT}.`;
+  function open(id) {
+    const t = tool(id), x = STORY[id], go = h('button.btn.go', { type: 'submit' }, 'Continue with Google'), free = o?.free[id];
+    const input = x.place && h('input', { name: 'wish', required: true, maxlength: 300, placeholder: x.place, 'aria-label': x.label, autocomplete: 'off' });
+    pick.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+    box.replaceChildren(h('form', { onsubmit: async e => {
+      e.preventDefault(); let v = input ? input.value.trim() : '';
+      if (input && id !== 'pitch') { if (!/youtu\.?be/i.test(v)) return toast('That doesn\'t look like a YouTube link.'); if (!/^https?:/i.test(v)) v = 'https://' + v; }
+      go.disabled = true; wish.set(id, v); try { await enter(); } catch (e) { toast(e.message); } finally { go.disabled = false; }
+    } }, h('b', null, x.label), h('div.row', null, input, go), h('p', null, 'Sign in to see your report. ', free ? x.note(free) : id === 'diagnosis' || id === 'pitch' ? 'You connect your channel after that. We can only view it.' : ''), invited && h('p', null, invited)));
+    story.replaceChildren(h('h2', null, x.head), h('div.tale', null, x.chips ? h('div.chips', null, x.chips.map(([a, hot]) => h('span' + (hot ? '.hot' : ''), null, a))) : h('ul', null, x.rows.map(([a, b, hot]) => h('li' + (hot ? '.hot' : ''), null, h('span', null, a), h('b', null, b)))),
+      h('div', null, h('p', null, x.so), h('h3', null, x.todo), h('p.big', null, x.why), h('a', { href: '#sample-' + id }, `See a full sample of ${t.name}`))), h('p.small', null, 'An example, with made-up names and numbers.'));
+  }
+  pick.append(...all.map(t => h('button', { type: 'button', 'data-id': t.id, onclick: () => open(t.id) }, t.said)));
+  show(h('section.wrap.now', null, h('h1', null, 'You posted the video. ', h('span', null, 'Now what?')), h('p', null, 'Pick what\'s on your mind. You\'ll get an answer from your own videos, and what to do next.'), pick, box),
+    h('section.story', null, story),
+    h('section.wrap.trust', null, h('h2', null, 'Why you can trust it'), h('ul', null,
+      h('li', null, h('b', null, 'You see what every answer is based on'), 'The comments, the numbers, the matching minutes. Look at them and decide for yourself.'),
+      h('li', null, h('b', null, 'Every report is checked before you get it'), 'Lines that don\'t match the numbers are fixed or taken out.'),
+      h('li', null, h('b', null, 'When there isn\'t enough to go on, it says so'), 'A few comments can\'t speak for your whole audience.'))),
+    h('section.cost', null, h('div.wrap', null, h('h2', null, o && Object.keys(o.prices).length ? 'Start free. Pay only when you need more.' : 'Five YouTube tools in one place'),
+      h('ul', null, all.map(t => h('li', null, h('b', null, h('a', { href: '#sample-' + t.id }, t.name)), h('span', null, o?.free[t.id] ? `${o.free[t.id]} free a month` : ''), h('span', null, o?.prices[t.id] ? `then ${rupees(o.prices[t.id])} each` : '')))))),
+    h('section.wrap.person', null, h('h2', null, 'Still stuck? Talk to a person.'), h('div', null, h('p.big', null, 'Ping Network, a YouTube Certified MCN, looks after YouTube channels every day. Ask for a paid call and go through your report together.'), callButton())),
+    h('section.wrap.data', null, h('h2', null, 'How your channel\'s data is handled'), h('ul', null,
+      h('li', null, h('b', null, 'View only'), 'Ping can read a connected channel\'s analytics. It can\'t upload, edit or delete anything.'),
+      h('li', null, h('b', null, 'You decide'), 'You approve access with Google, and can remove it at any time.'),
+      h('li', null, h('b', null, 'Reports don\'t pile up'), 'Saved reports are deleted automatically after a set time, 30 days unless an admin changes it.'),
+      h('li', null, h('b', null, 'What you download, Ping sees'), 'When you download a report, Ping Network gets a copy too. The page says so next to the button.'),
+      h('li', null, h('b', null, 'Failed runs are free'), 'A run that fails isn\'t counted.'))));
+  open(all[0].id);
 }
 function home() {
   if (!me.user) return landing();
-  if (!lift.take() || flown.get()) return desk();
-  const c = launchPad(desk);
+  const on = () => { const w = wish.get(); if (w) location.hash = w.id; else desk(); };      // straight to the tool they asked for on the home page
+  if (!lift.take() || flown.get()) return on();
+  const c = launchPad(on);
   show(c.hero); c.start();
 }
 
@@ -372,10 +417,10 @@ function reportForm(mode, { channels, ready }) {
         !isCreator() && h('label.tick', null, h('input', { type: 'checkbox', name: 'white' }), h('span', null, 'White label: leave out Ping\'s name and logo'))],
     ], d => ({ ...d, mode, revenue: !!d.revenue, white: clean || !!d.white }), clean && 'pitch_white');
   if (pitch && ok.length) return [h('h2', null, 'Is this brand a fit?'), h('p', null, 'Start here. We measure the fit from YouTube\'s own numbers. If the answer is yes, the pitch opens from the result.'), fitForm(ok), brandRequests(),
-    h('details', { style: 'margin-top:26px' }, h('summary', null, 'Make a general media kit, without a brand'), h('div.stack', null, form(isCreator() ? 'Make my media kit' : 'Make the media kit', false),
-      white && [h('h3', null, 'White-label media kit'), h('p', null, 'The same report, without Ping\'s name or logo anywhere in it.'), form('Make it without branding', true)])), channelManager(channels)];
+    h('details', { style: 'margin-top:26px' }, h('summary', null, 'Make a general kit, without a brand'), h('div.stack', null, form(isCreator() ? 'Make my kit' : 'Make the kit', false),
+      white && [h('h3', null, 'White-label kit'), h('p', null, 'The same report, without Ping\'s name or logo anywhere in it.'), form('Make it without branding', true)])), channelManager(channels)];
   return [
-    h('h2', null, pitch ? (isCreator() ? 'Make my media kit' : 'Make a brand pitch') : isCreator() ? 'Check my channel' : 'Diagnose a channel'),
+    h('h2', null, pitch ? (isCreator() ? 'Make my pitch kit' : 'Make a brand pitch kit') : isCreator() ? 'Audit my channel' : 'Audit a channel'),
     ok.length ? form('Run the diagnosis', false) : h('p', null, isCreator() ? 'Connect your channel first. You approve once, and can remove access at any time.' : 'Connect a channel first. The owner approves once, then you can run reports any time.'),
     channelManager(channels)];
 }
@@ -552,6 +597,7 @@ async function toolPage(t) {
   show(head(t), h('div.wrap.body', null, h('div.split', null, h('div.stack', null, isCreator() && [h('h2', null, 'You\'ll know'), h('ul.know', null, t.know.map(x => h('li', null, x)))], FORMS[t.id](c)),
     h('aside.stack', null, h('h2', null, 'Your reports'), j.jobs.length ? h('ul.list', null, j.jobs.map(x => h('li', null, h('a', { href: '#job-' + x.id }, x.title || 'Report'), h('div.small.soft', null, when(x))))) : h('p.soft', null, 'Nothing yet. Your first report will show here.'),
       h('p.small.soft', null, `Reports are deleted after ${j.days} days. Download the ones you want to keep.`), h('a', { href: '#sample-' + t.id }, 'See a sample report'))))); 
+  fillWish(t.id);
 }
 
 /* ---------- reports ---------- */
@@ -579,7 +625,7 @@ function brief(d) {
     for (const [l, v] of d.tiles.slice(0, 4)) L.push(`${l}: ${v}${d.changes?.[l] ? ` (${d.changes[l].text})` : ''}`);
     add('Working', d.takeaways?.working); add('Needs fixing', d.takeaways?.fixing); add('Do first', d.takeaways?.next_actions); add('Why it fits', d.brandfit?.reasons_for);
   } else return '';
-  return [...L, '', d.sample ? 'PING Intel, sample data' : 'PING Intel by Ping Network'].join('\n');
+  return [...L, '', d.sample ? 'Ping Network Creator Suite, sample data' : 'Ping Network Creator Suite'].join('\n');
 }
 /** Links to each part of a long report. */
 function jump() {
@@ -591,7 +637,7 @@ function jump() {
 /** Creators read this before they download. The link's told=1 is what lets the server keep Ping's copy. */
 const TOLD = {
   audience: 'When you download this report, Ping Network gets a copy too, so our team can help you.',
-  pitch: 'When you download this media kit, Ping Network gets a copy too, so we can help you find brands.',
+  pitch: 'When you download this pitch kit, Ping Network gets a copy too, so we can help you find brands.',
   diagnosis: 'When you download this report, Ping Network gets a copy too, including your channel\'s private analytics, so our team can help you.',
   reupload: 'When you download this list, Ping Network gets a copy too, so we can help you with the reuploads.',
 };
@@ -718,7 +764,7 @@ const RENDER = {
         block('Topics we don\'t mention', h('div.row', { style: 'gap:8px' }, d.gaps.slice(0, 18).map(g => h('span.tag', null, g.term))), h('p.small.soft', null, 'Used by the target or the videos around it. Only add what our video really covers.'))),
       d.said.target?.questions.length ? block('What the target\'s viewers ask', bullets(d.said.target.questions)) : null,
       o.videos.length ? block('What YouTube suggests next to the target', h('ul.list', null, o.videos.slice(0, 12).map(v => h('li', null, h('b', null, v.title), h('div.small.soft', null, `${v.channel}, ${v.views_text}, seen in ${v.seen} of ${o.runs_ok} checks`))))) : null,
-      job.id && block('Save this as an experiment', h('form.stack', { onsubmit: async e => { e.preventDefault(); try { await api('matcher/experiments', 'POST', { job: job.id, ...Object.fromEntries(new FormData(e.target)) }); toast('Saved. Add the before and after files on the Feed Matcher page.'); e.target.reset(); } catch (x) { toast(x.message); } } },
+      job.id && block('Save this as an experiment', h('form.stack', { onsubmit: async e => { e.preventDefault(); try { await api('matcher/experiments', 'POST', { job: job.id, ...Object.fromEntries(new FormData(e.target)) }); toast('Saved. Add the before and after files on the Video Optimizer page.'); e.target.reset(); } catch (x) { toast(x.message); } } },
         h('div.two', null, field('What did you change?', h('input', { name: 'summary', required: true, minlength: 3, placeholder: 'New title, chapters, new thumbnail' })), field('When did it go live?', h('input', { name: 'change_date', type: 'date', required: true, value: local(new Date()) }))), h('div', null, h('button.btn', { type: 'submit' }, 'Save experiment'))))];
   },
   pitch: (d, job) => d.kind === 'fit' ? fitReport(d, job) : channelReport(d),
@@ -800,14 +846,14 @@ function designBlock(d) {
   const l = d.log, box = block('Report design', h('p', null, h('span.tag.' + (d.on ? 'good' : 'mid'), null, d.on ? 'On' : 'Off'), d.on ? ' New reports come out in the template below.' : ' New reports come out in the standard design.'),
     h('p.small.soft', null, 'The Engine checks every report first. The template only changes how it looks. If one word or number would differ, the standard PDF goes out instead.'),
     h('label.tick', null, on, h('span', null, 'Use a design template for new reports')), field('Template', which), dots, mine, h('div', null, act('Save the design', save, 'btn.go')),
-    h('p', null, 'Samples in the saved template: ', [['audience', 'Audience guide'], ['diagnosis', 'Diagnosis'], ['pitch', 'Pitch']].flatMap(([k, t], i) => [i ? ', ' : '', h('a', { href: `${ROOT}/api/admin/design/sample/${k}.pdf` }, t)])),
+    h('p', null, 'Samples in the saved template: ', [['audience', 'Comment Analyzer'], ['diagnosis', 'Channel Audit'], ['pitch', 'Brand Pitch Kit']].flatMap(([k, t], i) => [i ? ', ' : '', h('a', { href: `${ROOT}/api/admin/design/sample/${k}.pdf` }, t)])),
     l && h('p.small.soft', null, `Template used for ${num(l.used)} ${l.used === 1 ? 'report' : 'reports'}. Standard PDF kept for ${num(l.kept)}.`, l.last && ` Last time because ${l.last.why}.`),
     STAGE && h('p.small.soft', null, 'This version forgets the switch and your template when Streamlit restarts, and goes back to the standard design.'));
   return box;
 }
 /** Runs a month for single people. An empty box means the normal limit. */
 function emailLimits(people, normal) {
-  const Q = ['audience', 'diagnosis', 'pitch', 'matcher', 'reupload', 'ranks', 'fit'], NAME = { audience: 'Audience Notes', diagnosis: 'Diagnosis', pitch: 'Pitch, Media Kit', matcher: 'Feed Matcher', reupload: 'Reupload Finder', ranks: 'Rank checks', fit: 'Fit checks' };
+  const Q = ['audience', 'diagnosis', 'pitch', 'matcher', 'reupload', 'ranks', 'fit'], NAME = { audience: 'Comment Analyzer', diagnosis: 'Channel Audit', pitch: 'Brand Pitch Kit', matcher: 'Video Optimizer', reupload: 'Reupload Finder', ranks: 'Rank checks', fit: 'Fit checks' };
   const box = h('div.stack'), rows = [], list = h('div.people'), none = h('p.soft', null, 'Nobody has limits of their own yet.');
   const add = p => {
     const role = p.role === 'team' ? 'team' : 'creator', mail = h('input', { type: 'email', required: true, value: p.email || '', placeholder: 'creator@gmail.com', 'aria-label': 'Email' }), n = {};
@@ -856,7 +902,7 @@ async function adminPage() {
     block('Who can sign in', field('Access', mode), field('Invited creators', invited, 'One email per line.'), h('div', null, act('Save limits and access', async () => { const L = {}; for (const r in limits) { L[r] = {}; for (const t in limits[r]) { if (!limits[r][t].reportValidity()) return; L[r][t] = +limits[r][t].value; } } await api('admin', 'PUT', { limits: L, mode: mode.value, invited: invited.value.split('\n') }); toast('Saved.'); }, 'btn.go'))),
     block('Who used what this month', h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Person', 'Role', ...TEAM_TOOLS.map(t => t.short), 'Rank checks', 'Fit checks'].map(x => h('th', null, x)))), h('tbody', null, d.people.map(p => h('tr', null, h('td', null, p.email), h('td', null, p.role || 'no access'), [...TEAM_TOOLS.map(t => t.id), 'ranks', 'fit'].map(id => h('td', null, String(p.used[id]))))))))),
     block('Payments', d.payments.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Creator', 'Tool', 'Amount', 'Paid on', 'Run', 'Razorpay ID'].map(x => h('th', null, x)))), h('tbody', null, d.payments.map(p => h('tr', null, h('td', null, p.email), h('td', null, { fit: 'Fit check', pitch_white: 'Pitch, white label', audience_channel: 'Audience, whole channel' }[p.tool] || TEAM_TOOLS.find(t => t.id === p.tool)?.short), h('td', { style: 'white-space:nowrap' }, rupees(p.amount / 100), p.test ? ' (test)' : ''), h('td', { style: 'white-space:nowrap' }, new Date(p.paid * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })), h('td', null, p.used ? 'Used' : 'Not used yet'), h('td', null, p.payment_id)))))) : h('p.soft', null, 'No payments yet.')),
-    block('What PING Pitch spends on AI', d.costs?.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Kind', 'Runs', 'Average', 'Highest', 'Total', 'AI calls per run', 'Failed runs'].map(x => h('th', null, x)))), h('tbody', null, d.costs.map(c => h('tr', null, h('td', null, { fit: 'Fit check', pitch: 'Pitch', pitch_white: 'Pitch, white label' }[c.quota] || c.quota), h('td', null, c.runs), h('td', null, `$${c.average.toFixed(3)}`), h('td', null, `$${c.highest.toFixed(3)}`), h('td', null, `$${c.total.toFixed(2)}`), h('td', null, Math.round(c.calls)), h('td', null, c.failed)))))) : h('p.soft', null, 'No runs yet.'),
+    block('What Brand Pitch Kit spends on AI', d.costs?.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['Kind', 'Runs', 'Average', 'Highest', 'Total', 'AI calls per run', 'Failed runs'].map(x => h('th', null, x)))), h('tbody', null, d.costs.map(c => h('tr', null, h('td', null, { fit: 'Fit check', pitch: 'Pitch', pitch_white: 'Pitch, white label' }[c.quota] || c.quota), h('td', null, c.runs), h('td', null, `$${c.average.toFixed(3)}`), h('td', null, `$${c.highest.toFixed(3)}`), h('td', null, `$${c.total.toFixed(2)}`), h('td', null, Math.round(c.calls)), h('td', null, c.failed)))))) : h('p.soft', null, 'No runs yet.'),
       h('p.small.soft', null, 'Claude\'s list prices in US dollars, for the last 12 months.', d.costs?.some(c => c.unpriced) && ` Gemini is not in the dollar figure: ${num(d.costs.reduce((n, c) => n + c.unpriced, 0))} tokens.`)),
     block('Ping Engine: last reports checked', d.decisions?.length ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['When', 'Tool', 'Decision', 'Facts compared', 'Corrected', 'Taken out', 'Tries'].map(x => h('th', null, x)))), h('tbody', null, d.decisions.map(e => h('tr', null, h('td', { style: 'white-space:nowrap' }, new Date(e.at * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })), h('td', null, TEAM_TOOLS.find(t => t.id === e.tool)?.short || e.tool), h('td', null, e.status === 'published' ? 'Published' : `Held back: ${e.why}`), h('td', null, num(e.facts)), h('td', null, e.corrected), h('td', null, e.removed), h('td', null, e.attempts)))))) : h('p.soft', null, 'No reports yet.')),
     block('Creator reports', h('p.small.soft', null, `A copy of every report a creator downloads. Only admins see this list. Copies are deleted ${d.days} days after the report was made, or when the channel is removed.`),
@@ -904,7 +950,7 @@ async function route() {
   poll++;
   const t = tool(id), s = id.startsWith('sample-') && tool(id.slice(7));
   frame(t?.id || s?.id || id);
-  document.title = `${(t || s)?.name || (id === 'admin' ? 'Admin' : 'Know what to do next on YouTube')} | PING Intel`;
+  document.title = `${(t || s)?.name || (id === 'admin' ? 'Admin' : 'YouTube channel audit, comment analyzer and brand pitch kit')} | Ping Network Creator Suite`;
   scrollTo(0, 0);
   document.body.scrollTop = 0;                     // the Streamlit version scrolls the body
   try {

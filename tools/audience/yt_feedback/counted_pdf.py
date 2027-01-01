@@ -241,8 +241,8 @@ def _bullets(pdf: _PDF, items: list[str]) -> None:
 def render(video: dict, r, lookup: dict) -> bytes:
     title = clean(video.get("title", "")) or "YouTube video"
     pdf = _PDF(title)
-    pdf.set_title(f"Audience Voice report: {title}")
-    pdf.set_author("Ping Audience Voice")
+    pdf.set_title(f"Comment Analyzer report: {title}")
+    pdf.set_author("Ping Network Creator Suite")
     pdf.add_page()
     _cover(pdf, video, title)
     n = r.numbers

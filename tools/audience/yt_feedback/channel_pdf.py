@@ -301,7 +301,7 @@ def render_channel_pdf(channel: dict, videos: list[dict], profile: ChannelProfil
     title = clean(channel.get("title", "")) or "YouTube channel"
     pdf = _PDF(title)
     pdf.set_title(f"Audience guide: {title}")
-    pdf.set_author("Ping Audience Voice")
+    pdf.set_author("Ping Network Creator Suite")
     pdf.add_page()
     _cover(pdf, {**channel, "niche": f"{profile.niche} ({profile.content_language})"}, len(videos), len(lookup))
 

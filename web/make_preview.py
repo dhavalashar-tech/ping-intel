@@ -13,7 +13,7 @@ data = {"samples": {t: json.loads((ST / "samples" / f"{t}.json").read_text()) fo
 html = (ST / "index.html").read_text()
 html = html.replace('<link rel="stylesheet" href="{{ROOT}}/app.css">', f"<style>{css}</style>").replace('<link rel="icon" href="{{ROOT}}/icon.svg">', "")
 html = html.replace("{{ROOT}}/ping-logo.png", uri(ST / "ping-logo.png", "image/png")).replace("{{ROOT}}", "").replace("{{NOTICE}}", "")
-html = html.replace("<title>PING Intel</title>", '<title>PING Intel</title>\n<meta name="claude:search" content="Preview of PING Intel, Ping Network\'s website suite of five YouTube tools: Pitch, Channel Diagnosis, Audience Voice Notes, Suggested Feed Matcher and Reupload Finder. People open a sample report for each tool. All report data is invented. Blue, navy and coral design.">')
+html = html.replace(html[html.index("<title>"):html.index("</title>") + 8], '<title>Ping Network Creator Suite</title>\n<meta name="claude:search" content="Preview of Ping Network Creator Suite, five YouTube tools: Channel Audit, Comment Analyzer, Brand Pitch Kit, Reupload Finder and Suggested Video Optimizer. People open a sample report for each tool. All report data is invented. Blue, navy and coral design.">')
 js = "window.PREVIEW=" + json.dumps(data, ensure_ascii=False).replace("</", "<\\/") + ";\n"
 html = html.replace('<script src="/brands.js"></script>', "<script>" + (ST / "brands.js").read_text(encoding="utf-8") + "</script>").replace('<script src="{{ROOT}}/app.js"></script>', "").replace('<script src="/app.js"></script>', "<script>" + js + "</script>\n<script>" + (ST / "app.js").read_text() + "</script>")
 (W / "preview").mkdir(exist_ok=True)

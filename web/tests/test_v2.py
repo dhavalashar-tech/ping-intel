@@ -14,7 +14,8 @@ def test_the_home_page_never_promises_something_else(server):  # noqa: F811
     assert "offer" not in server.get("/intel/api/me").json()
 
 
-def test_every_tool_has_a_creator_name():
-    assert set(S.CREATOR_NAMES) == set(S.TOOLS)
+def test_one_name_per_tool_everywhere():
     app = (Path(S.__file__).parents[1] / "static" / "app.js").read_text(encoding="utf-8")
-    assert all(f"name: '{n}'" in app for n in S.CREATOR_NAMES.values())
+    assert all(f"name: '{n}'" in app for n in S.TOOLS.values())
+    old = ("PING Intel", "Channel Diagnosis", "Audience Voice", "Feed Matcher", "Media Kit", "Check-up")
+    assert not [o for o in old if o in app or any(o in x for x in S.SOLD.values())]
