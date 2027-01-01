@@ -19,3 +19,10 @@ def test_one_name_per_tool_everywhere():
     assert all(f"name: '{n}'" in app for n in S.TOOLS.values())
     old = ("PING Intel", "Channel Diagnosis", "Audience Voice", "Feed Matcher", "Media Kit", "Check-up")
     assert not [o for o in old if o in app or any(o in x for x in S.SOLD.values())]
+
+
+def test_the_home_page_has_every_tool_and_no_prices_of_its_own():
+    app = (Path(S.__file__).parents[1] / "static" / "app.js").read_text(encoding="utf-8")
+    front = app[app.index("const FRONT = {"):app.index("function accessNote()")]
+    assert all(f"\n  {t}: {{ category:" in front for t in ("audience", "diagnosis", "pitch", "reupload", "matcher"))
+    assert "₹" not in front and "Illustrative data" in front and "Sign in with Google" in front
