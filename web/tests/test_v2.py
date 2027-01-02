@@ -38,3 +38,9 @@ def test_every_tool_says_what_it_does_and_what_it_does_not():
     app = (Path(S.__file__).parents[1] / "static" / "app.js").read_text(encoding="utf-8")
     rules = app[app.index("const RULES = {"):app.index("function rules(")]
     assert all(f"\n  {t}: [[" in rules for t in S.TOOLS) and "doesn\\'t remove spam yet" in rules      # take the note out only when the whole-channel report leaves spam out too
+
+
+def test_a_creators_page_shows_their_name_and_their_own_channels():
+    app = (Path(S.__file__).parents[1] / "static" / "app.js").read_text(encoding="utf-8")
+    desk = app[app.index("function desk() {"):app.index("function fillWish(")]
+    assert "${hello()}, ${firstName()}" in desk and "if (own) channels()" in desk and "wanted = x.channel_id" in desk

@@ -269,14 +269,22 @@ let picked = '', quick = false;                    // the tool open on the home 
 const callButton = () => h('a.btn', { href: `mailto:${SUPPORT}?subject=${encodeURIComponent('I want to talk about my channel')}&body=${encodeURIComponent('Hi Ping team,\n\nI would like a one-to-one call about my channel. Please tell me the price and the times you have.\n\nMy channel: \nWhat I need help with: \nMy phone number: \n')}` }, 'Ask for a call');
 /** The signed-in home: the five tools first. On a wide screen the chosen tool's own form opens beside them. */
 function desk() {
-  const all = tools(), own = isCreator(), box = h('section.start', { 'aria-live': 'polite' }), list = h('div.pick', { role: 'group', 'aria-label': 'Tools' }), recent = h('section.recent');
-  let conn = null;
+  const all = tools(), own = isCreator(), box = h('section.start', { 'aria-live': 'polite' }), list = h('div.pick', { role: 'group', 'aria-label': 'Tools' }), recent = h('section.recent'), chans = own ? h('section.chans', { 'aria-label': 'Your channels' }) : null;
+  let conn = null, asked; const channels = () => asked ??= api('channels');
+  /** A creator's own channels, by name. Google's sign-in gives a name and an email only, so a channel shows up after its owner connects it. */
+  function myChannels(c) {
+    const on = c.channels.filter(x => x.status === 'connected'), go = (label, kind) => c.ready ? act(label, async () => toGoogle((await api('channels/connect', 'POST')).url), kind) : null;
+    chans.replaceChildren(...(on.length ? [h('ul', null, on.map(x => h('li', null, x.thumbnail ? h('img', { src: x.thumbnail, alt: '', width: 56, height: 56, referrerpolicy: 'no-referrer', onerror: e => e.target.replaceWith(h('i', { 'aria-hidden': 'true' }, (x.channel_title || '?')[0])) }) : h('i', { 'aria-hidden': 'true' }, (x.channel_title || '?')[0]),
+        h('div', null, h('b', null, x.channel_title || x.channel_id), h('div.row', null, h('a', { href: '#diagnosis', onclick: () => { wanted = x.channel_id; } }, 'Audit this channel'), h('a', { href: '#pitch', onclick: () => { wanted = x.channel_id; } }, 'Make a brand pitch')))))), go('Connect another channel', 'link')]
+      : [h('div', null, h('b', null, 'Bring in your YouTube channel'), h('p', null, 'Connect it once and it will show here by name. We can only view it. We can\'t post, edit or delete.')), go('Connect my channel', 'btn') || h('p.small.soft', null, 'Channel connections aren\'t set up on this server yet.')]).filter(Boolean));
+    chans.classList.toggle('none', !on.length);
+  }
   const mark = () => list.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === picked)));
   async function open(id) {
     picked = id; mark(); box.dataset.at = all.findIndex(t => t.id === id);
     const t = tool(id), mine = poll;
     const draw = (...kids) => box.replaceChildren(rings(), h('h2', null, own ? t.name : ASK[id]()), own ? h('ul.know', null, t.know.map(x => h('li', null, x))) : '', ...kids.flat(9).filter(Boolean));
-    if (!conn) { draw(h('p.soft', null, 'Loading...')); conn = await api('channels'); if (mine !== poll || picked !== id) return; }
+    if (!conn) { draw(h('p.soft', null, 'Loading...')); conn = await channels(); if (mine !== poll || picked !== id) return; }
     quick = true;
     let part; try { part = FORMS[id](conn).flat(9).filter(Boolean); } finally { quick = false; }
     const heads = part.map((x, i) => x.tagName === 'H2' ? i : -1).filter(i => i >= 0), first = heads.length ? part.slice(heads[0] + 1, heads[1]) : part;
@@ -288,12 +296,13 @@ function desk() {
     svg('ic', '0 0 40 40', ICON[t.id]), h('span', null, h('b', null, own ? t.said : t.name), h('span', null, t.line)), h('em', null, leftShort(t.id)));
   if (own) list.append(...all.filter(t => !t.more).map(door), h('p.small.soft', null, 'More help'), ...all.filter(t => t.more).map(door)); else list.append(...all.map(door));
   show(h('div.wrap.desk' + (own ? '.mine' : ''), null,
-    own ? h('div', null, h('p.hey', null, `${hello()}, Captain`), h('h1', null, 'What do you want to know?')) : h('h1', null, `${hello()}, Captain. `, h('span', null, 'What\'s first today?')),
+    own ? h('div', null, h('p.hey', null, 'Your creator page'), h('h1', null, `${hello()}, ${firstName()}`), chans, h('h2.ask', null, 'What do you want to know?')) : h('h1', null, `${hello()}, Captain. `, h('span', null, 'What\'s first today?')),
     h('div.bench', null, list, box),
     own && h('div.human', null, h('div', null, h('b', null, 'Want a person to help?'), h('p', null, 'Ping\'s team can go through your report with you, one to one. This is a paid call.')), callButton()),
     left('diagnosis') != null && h('p.soft.runs', null, `Your runs reset on ${me.resets}.`, own && all.some(t => left(t.id) === 0) && [' Need more? ', talk('Creator Suite', 'talk')]),
     recent, h('p.small.again', null, h('button.link', { type: 'button', onclick: () => { const c = launchPad(desk); show(c.hero); c.start(); } }, 'Watch the launch again'))));
   const mine = poll;
+  if (own) channels().then(c => { if (mine === poll) myChannels(c); }).catch(() => { });
   if (!narrow900.matches) open(picked && tool(picked) ? picked : all[0].id).catch(e => toast(e.message));
   api('jobs').then(j => { if (mine !== poll || !j.jobs.length) return; recent.replaceChildren(h('h2', null, 'Your recent reports'), h('ul', null, j.jobs.slice(0, 6).map(x => h('li', null, h('a', { href: '#job-' + x.id }, x.title || 'Report'), h('div.small.soft', null, `${tool(x.tool)?.name || ''}, ${when(x)}`))))); }).catch(() => { });
 }
@@ -387,7 +396,8 @@ const LANGS = ['English', 'Hindi', 'Marathi', 'Tamil', 'Telugu', 'Bengali', 'Vie
 const REGIONS = [['IN', 'India'], ['AE', 'UAE'], ['US', 'United States'], ['GB', 'United Kingdom']];
 const link = (name, label, hint) => field(label, h('input', { name, type: 'url', required: true, maxlength: 300, placeholder: 'https://www.youtube.com/watch?v=...' }), hint);
 
-function connectedPicker(list) { return select('channel_id', list.filter(c => c.status === 'connected').map(c => [c.channel_id, c.channel_title])); }
+let wanted = '';                                   // the channel someone pressed on their own page: it comes first in the next form
+function connectedPicker(list) { return select('channel_id', list.filter(c => c.status === 'connected').sort((a, b) => (b.channel_id === wanted) - (a.channel_id === wanted)).map(c => [c.channel_id, c.channel_title])); }
 
 const FORMS = {
   audience: ({ channels }) => {

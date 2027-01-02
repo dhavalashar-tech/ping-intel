@@ -237,3 +237,10 @@ html:has(body.front){scroll-padding-top:0}.front .meet{background:#0d1f66;color:
 .rules{margin-top:14px;padding-top:22px;border-top:1px solid #c3d8ef;display:grid;grid-template-columns:1fr 1fr;gap:12px 28px}.rules h3{font-size:1.1rem;margin-bottom:8px}.rules ul{list-style:none;padding:0;margin:0;display:grid;gap:8px;line-height:1.4}.rules li{position:relative;padding-left:24px}.rules li::before{position:absolute;left:0;font-weight:800;color:#0a7a4b;content:"✓" / ""}.rules .no li::before{content:"✕" / "";color:#c2361c}.rules>p{grid-column:1/-1;margin:0}
 @media(max-width:420px){.rules{grid-template-columns:1fr;gap:18px}}
 .btn.sample{padding:10px 22px;margin:0;justify-self:start;align-self:flex-start;background:#fff;color:var(--navy);border:2px solid var(--navy);box-shadow:none}.btn.sample:hover{background:var(--wash)}
+
+/* a creator's own page: their name, then their channels */
+.chans{margin:22px 0 34px;display:flex;flex-wrap:wrap;align-items:center;gap:16px 32px}.chans:empty{display:none}.chans ul{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:16px 44px}.chans li{display:flex;align-items:center;gap:14px}
+.chans img,.chans i{width:56px;height:56px;border-radius:50%;flex:none}.chans i{display:grid;place-items:center;background:var(--navy);color:#fff;font:700 1.4rem Figtree,sans-serif}.chans b{font-size:1.2rem;color:var(--navy)}.chans .row{gap:4px 18px;font-size:1rem}
+.chans.none{justify-content:space-between;padding:20px 24px;background:var(--wash);border-radius:20px}.chans.none>div{flex:1 1 320px}.desk .ask{font-size:clamp(1.5rem,2.6vw,2rem)}
+@media(max-width:560px){.chans.none .btn{width:100%}.chans{margin:18px 0 26px}}
+.chans.none .btn{background:var(--navy);color:#fff}
