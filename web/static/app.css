@@ -221,3 +221,19 @@ th{border-bottom:1px solid #9dbbe0;color:var(--soft);font-weight:600}td,th{paddi
 @media(max-width:1080px){.front .wrap{width:calc(100% - 48px)}}@media(max-width:850px){.front .wrap{width:calc(100% - 40px)}.front #nav{gap:16px}.front .brand b{font-size:17px}.front .hero-front{scroll-margin:0}}
 @media(max-width:520px){.front .wrap{width:calc(100% - 32px)}.front .top .wrap{min-height:64px}.front .brand{gap:9px}.front .brand img{width:67px}.front .brand b{padding-left:9px;font-size:14px}.front #nav{display:none}.front #who .btn{min-height:44px;padding:8px 13px;font-size:13px}}
 @media(prefers-reduced-motion:reduce){.front *{transition:none!important}}
+/* page 1 introduces the suite and fills the screen; page 2 asks the question */
+html:has(body.front){scroll-padding-top:0}.front .meet{background:#0d1f66;color:#fff}
+.front .meet .wrap{min-height:calc(100svh - 81px);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:56px 0}
+.front .meet .name{font-size:22px;font-weight:600;line-height:1.3;color:#d5e0fa;margin-bottom:22px}.front .meet h1{color:#fff;font-size:clamp(32px,4.5vw,58px);font-weight:700;line-height:1.1;letter-spacing:-.03em}
+.front .words{display:grid;grid-template-columns:1fr 1fr;gap:40px 0;margin-top:44px;max-width:1120px;font-size:19px;line-height:1.6;color:#dfe7fb}.front .words p:first-child{padding-right:52px}.front .words p+p{padding-left:52px;border-left:1px solid #7f93d6}.front .words .btn{justify-self:start}
+.front .ask-heading{margin-bottom:24px}.front .ask-heading h2{font-size:clamp(28px,3.2vw,40px);font-weight:700;letter-spacing:-.03em;line-height:1.12}.front .ask-heading p{font-size:18px;line-height:1.4;color:var(--muted);margin-top:8px}
+@media(max-width:850px){.front .meet .wrap{min-height:calc(100svh - 65px);padding:32px 0 36px}.front .meet .name{font-size:17px;margin-bottom:14px}.front .words{grid-template-columns:minmax(0,1fr);gap:20px;margin-top:26px;font-size:16.5px}.front .words p:first-child{padding:0}.front .words p+p{padding:20px 0 0;border-left:0;border-top:1px solid #7f93d6}.front .words .btn{width:100%;margin-top:12px}.front .ask-heading p{font-size:16px}}
+
+/* a tool's use case, right under its name */
+.uses{list-style:none;padding:0;margin:14px 0 4px;display:grid;gap:8px;font-size:1.12rem;line-height:1.4}.uses li{position:relative;padding-left:22px}.uses b{color:var(--navy)}.uses li::before{content:"";position:absolute;left:2px;top:.5em;width:8px;height:8px;border-radius:50%;background:var(--coral)}
+@media(max-width:700px){.uses{font-size:1.02rem}}
+
+/* what a tool does and doesn't do, beside its form */
+.rules{margin-top:14px;padding-top:22px;border-top:1px solid #c3d8ef;display:grid;grid-template-columns:1fr 1fr;gap:12px 28px}.rules h3{font-size:1.1rem;margin-bottom:8px}.rules ul{list-style:none;padding:0;margin:0;display:grid;gap:8px;line-height:1.4}.rules li{position:relative;padding-left:24px}.rules li::before{position:absolute;left:0;font-weight:800;color:#0a7a4b;content:"✓" / ""}.rules .no li::before{content:"✕" / "";color:#c2361c}.rules>p{grid-column:1/-1;margin:0}
+@media(max-width:420px){.rules{grid-template-columns:1fr;gap:18px}}
+.btn.sample{padding:10px 22px;margin:0;justify-self:start;align-self:flex-start;background:#fff;color:var(--navy);border:2px solid var(--navy);box-shadow:none}.btn.sample:hover{background:var(--wash)}

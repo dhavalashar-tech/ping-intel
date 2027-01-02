@@ -26,3 +26,15 @@ def test_the_home_page_has_every_tool_and_no_prices_of_its_own():
     front = app[app.index("const FRONT = {"):app.index("function accessNote()")]
     assert all(f"\n  {t}: {{ category:" in front for t in ("audience", "diagnosis", "pitch", "reupload", "matcher"))
     assert "₹" not in front and "Illustrative data" in front and "Sign in with Google" in front
+
+
+def test_every_tool_page_says_what_it_is_for_under_its_name():
+    app = (Path(S.__file__).parents[1] / "static" / "app.js").read_text(encoding="utf-8")
+    uses = app[app.index("const USES = {"):app.index("const isCreator")]
+    assert all(f"\n  {t}: [" in uses for t in S.TOOLS)
+
+
+def test_every_tool_says_what_it_does_and_what_it_does_not():
+    app = (Path(S.__file__).parents[1] / "static" / "app.js").read_text(encoding="utf-8")
+    rules = app[app.index("const RULES = {"):app.index("function rules(")]
+    assert all(f"\n  {t}: [[" in rules for t in S.TOOLS) and "doesn\\'t remove spam yet" in rules      # take the note out only when the whole-channel report leaves spam out too

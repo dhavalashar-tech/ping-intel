@@ -160,6 +160,28 @@ const MINE = {
   matcher: { said: 'Why am I not getting suggested?', line: 'Compare your video with the one you want to sit next to', intro: 'Compares your video with a bigger one, and says what to change. YouTube decides what it suggests.',
     know: ['If you already show up next to it', 'What it covers that your video misses', 'Titles, tags and a description to try'], more: true },
 };
+/* What each tool is for, in a few lines right under its name. The first line starts with the question from the home page. Only what the tool really does:
+   tools/engine/comments.py leaves out spam and gives a heart a mood but no topic, and only in the report on one video. */
+const USES = {
+  audience: ['See what viewers keep asking for', 'Find what put them off, like loud music or a missing step', 'Spot the question to answer once, in a pinned comment'],
+  diagnosis: ['See what works, and where viewers leave', 'Get a short list of what to do first', 'We can only view the channel, never change it'],
+  pitch: ['Send brands a PDF with real channel numbers', 'See who watches, and where they live', 'Check how well a brand fits before writing to them'],
+  reupload: ['Find videos that look like copies', 'See which part matches, then watch it and decide', 'Send the real copies to Ping Shield'],
+  matcher: ['Compare the video with a bigger one', 'See what the bigger video covers that this one doesn\'t', 'Get titles and tags to try. YouTube decides what it suggests'],
+};
+/* What each tool does and doesn't do: [we do, we don't, where it applies]. A promise here must be true in the code. */
+const RULES = {
+  audience: [['Read comments in Hindi, English and other languages', 'Group comments that ask for the same thing', 'Show the real comments behind each point'],
+    ['Count spam or ads', 'Count the same message twice from one person', 'Turn a heart or \u201cnice video\u201d into an idea'], 'The \u201cdon\'t\u201d list is for one-video reports. A whole-channel report doesn\'t remove spam yet.'],
+  diagnosis: [['Read the channel\'s own YouTube Analytics', 'Show the numbers behind the advice'], ['Change anything on the channel', 'Promise growth']],
+  pitch: [['Use the channel\'s own YouTube numbers', 'Say so when the brand isn\'t a good fit'], ['Show revenue, unless you tick the box', 'Promise a deal']],
+  reupload: [['Compare words, pictures and details', 'Skip the other channels you name'], ['Decide for you that it\'s a copy', 'Report a video without you']],
+  matcher: [['Compare topics, titles and tags', 'Say where the two videos differ'], ['Change your video', 'Promise that YouTube will suggest it']],
+};
+function rules(id) {
+  const [yes, no, note] = RULES[id], list = (c, title, rows) => h('div.' + c, null, h('h3', null, title), h('ul', null, rows.map(x => h('li', null, x))));
+  return h('section.rules', null, list('yes', 'We do', yes), list('no', 'We don\'t', no), note ? h('p.small.soft', null, note) : '');
+}
 const isCreator = () => me.user?.role === 'creator';
 const tools = () => isCreator() || !me.user ? Object.keys(MINE).map(id => ({ ...TEAM_TOOLS.find(t => t.id === id), ...MINE[id] })) : TEAM_TOOLS;
 const tool = id => tools().find(t => t.id === id);
@@ -183,7 +205,7 @@ function signIn(cls = 'btn.go', side = '') {
 const back = t => h('a.btn.back', { href: t ? '#' + t.id : '#home' }, t ? `Back to ${t.short}` : me.user ? 'Back to your tools' : 'Back to the home page');
 function head(t, extra) {
   const u = me.user && me.usage[t.id], r = t.id === 'matcher' && me.user && me.usage.ranks, f = t.id === 'pitch' && me.user && me.usage.fit;
-  return h('div.head', null, h('div.wrap', null, back(location.hash.startsWith('#job-') ? t : null), h('h1', null, isCreator() && location.hash === '#' + t.id ? t.said : t.name), h('p', null, t.intro),
+  return h('div.head', null, h('div.wrap', null, back(location.hash.startsWith('#job-') ? t : null), h('h1', null, t.name), location.hash === '#' + t.id ? h('ul.uses', null, USES[t.id].map((x, i) => h('li', null, !i && h('b', null, MINE[t.id].said + ' '), x))) : h('p', null, t.intro),
     u && h('span.use', null, u.limit == null ? `${u.used} runs this month` : `${leftText(t.id, r ? ' comparisons' : t.id === 'pitch' ? ' reports' : ' runs')} this month`), r && h('span.use', { style: 'margin-left:8px' }, r.limit == null ? `${r.used} rank checks` : leftText('ranks', ' rank checks')),
     f && h('span.use', { style: 'margin-left:8px' }, f.limit == null ? `${f.used} fit checks` : leftText('fit', ' fit checks')), extra));
 }
@@ -314,7 +336,7 @@ function landing() {
   const all = tools(), o = me.offer, count = (n, [one, many]) => `${n} ${n === 1 ? one : many}`, arrow = () => h('span', { 'aria-hidden': 'true' }, '→');
   const grid = h('div.problem-grid', { role: 'group', 'aria-label': 'Choose your creator challenge' }), evidence = h('div.preview-evidence', { 'aria-live': 'polite' }), action = h('div.preview-action');
   const preview = h('section.preview', { id: 'preview', 'aria-label': 'Example tool output' }, evidence, action), still = matchMedia('(prefers-reduced-motion: reduce)'), stacked = matchMedia('(max-width: 850px)');
-  const problems = h('div.section-heading', null, h('h2', null, 'What do you need help with?'), h('p', null, 'Choose a problem to see what you\'ll get.'));
+  const problems = h('div.ask-heading', null, h('h2', null, 'What\'s holding your channel back?'), h('p', null, 'Choose your challenge. Discover your solution.'));
   const go = el => el.scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth', block: 'start' });
   function open(id, tapped) {
     const t = tool(id), x = FRONT[id], n = o?.free[id];
@@ -334,9 +356,13 @@ function landing() {
   const pricing = h('section.pricing', null, h('div.wrap.pricing-inner', null, h('div', null, h('h2', null, 'Start free, every month.'), h('p.intro', null, 'Try the tools that matter to your channel before deciding whether you need more.')),
     h('div', null, all.map(t => h('div.price-line', null, h('strong', null, t.name), h('span', null, [o?.free[t.id] && `${count(o.free[t.id], FRONT[t.id].unit)} free`, o?.prices[t.id] && `then ${rupees(o.prices[t.id])} each`].filter(Boolean).join(', ')))))));
   document.body.classList.add('front');
-  document.getElementById('nav').replaceChildren(h('button', { type: 'button', onclick: () => go(problems) }, 'Explore tools'), h('button', { type: 'button', onclick: () => go(pricing) }, 'Free usage'));
+  document.getElementById('nav').replaceChildren(h('button', { type: 'button', onclick: () => go(second) }, 'Explore tools'), h('button', { type: 'button', onclick: () => go(pricing) }, 'Free usage'));
   document.querySelector('footer .wrap').append(h('button', { type: 'button', id: 'access', onclick: accessNote }, 'How channel access works'));
-  show(h('section.hero-front', null, h('div.wrap', null, h('div.hero-title', null, h('h1', null, 'What\'s holding your ', h('span', null, 'channel back?')), h('p', null, 'Make better decisions about your YouTube channel. Find the right tool for the challenge you\'re facing today.')), problems, grid, preview)),
+  const second = h('section.hero-front', null, h('div.wrap', null, problems, grid, preview));
+  show(h('section.meet', null, h('div.wrap', null, h('div', null, h('p.name', null, 'PING Creator Suite'), h('h1', null, 'You create.', h('br'), 'We help you go further.')),
+      h('div.words', null, h('p', null, 'Every creator faces challenges beyond creating great content\u00a0— understanding what their audience wants, figuring out why their channel isn\'t growing, finding the right brand opportunities and protecting their original work.'),
+        h('p', null, 'PING Creator Suite brings these solutions together in one platform, helping you make informed decisions, take meaningful action and build a stronger, more sustainable creator business.'), h('button.btn.btn-coral', { type: 'button', onclick: () => go(second) }, 'Choose your challenge ', h('span', { 'aria-hidden': 'true' }, '↓'))))),
+    second,
     h('section.wrap.trust', { 'aria-label': 'How Creator Suite works' }, [['Evidence, not just advice', 'See the comments or data behind the suggested next step.'], ['Your channel stays yours', 'Designed for read-only access when channel data is needed.'], ['Know the limits of the evidence', 'Review the available evidence before acting on a recommendation.']].map(([a, b]) => h('div', null, h('strong', null, a), h('p', null, b)))), pricing);
   open(all[0].id);
 }
@@ -349,8 +375,9 @@ function accessNote() {
 }
 function home() {
   if (!me.user) return landing();
-  const on = () => { const w = wish.get(); if (w) location.hash = w.id; else desk(); };      // straight to the tool they asked for on the home page
-  if (!lift.take() || flown.get()) return on();
+  // Right after signing in: a tool's own button opens that tool, an admin lands on Admin, and creators and the team land on their own tools page.
+  const fresh = lift.take(), on = () => { const w = wish.get(); if (w) location.hash = w.id; else if (fresh && me.user.role === 'admin') location.hash = 'admin'; else desk(); };
+  if (!fresh || flown.get()) return on();
   const c = launchPad(on);
   show(c.hero); c.start();
 }
@@ -599,9 +626,9 @@ async function toolPage(t) {
   const mine = ++poll;
   const [c, j] = await Promise.all([api('channels'), api('jobs?tool=' + t.id)]);
   if (mine !== poll) return;
-  show(head(t), h('div.wrap.body', null, h('div.split', null, h('div.stack', null, isCreator() && [h('h2', null, 'You\'ll know'), h('ul.know', null, t.know.map(x => h('li', null, x)))], FORMS[t.id](c)),
+  show(head(t), h('div.wrap.body', null, h('div.split', null, h('div.stack', null, FORMS[t.id](c)),
     h('aside.stack', null, h('h2', null, 'Your reports'), j.jobs.length ? h('ul.list', null, j.jobs.map(x => h('li', null, h('a', { href: '#job-' + x.id }, x.title || 'Report'), h('div.small.soft', null, when(x))))) : h('p.soft', null, 'Nothing yet. Your first report will show here.'),
-      h('p.small.soft', null, `Reports are deleted after ${j.days} days. Download the ones you want to keep.`), h('a', { href: '#sample-' + t.id }, 'See a sample report'))))); 
+      h('p.small.soft', null, `Reports are deleted after ${j.days} days. Download the ones you want to keep.`), h('a.btn.sample', { href: '#sample-' + t.id }, 'See a sample report'), rules(t.id))))); 
   fillWish(t.id);
 }
 
