@@ -63,7 +63,7 @@ def build(ours, target, ours_tx, target_tx, ours_c, target_c, observed, neighbou
             "presence": analysis.find_our_presence(observed["videos"], ours["id"], ours["channel"]),
             "gaps": gaps, "shared": analysis.shared_terms(ours_text, target_text), "viewer_words": [g["term"] for g in viewer],
             "said": {"ours": said(ours_c), "target": said(target_c)}, "recs": recs,
-            "notes": [] if ours_tx else ["No captions were found for our video. Upload captions in YouTube Studio: they help YouTube understand the topic."]}
+            "notes": [] if ours_tx else ["No captions were found for your video. Upload captions in YouTube Studio: they help YouTube understand the topic."]}
 
 
 def analyse(ours_url: str, target_url: str, niche: str, region: str, runs: int):
